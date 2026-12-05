@@ -1,0 +1,146 @@
+"""Datos simulados para MOCK_MODE: dejan probar TODA la interfaz del War Room sin tocar ninguna VM.
+
+Simula, de forma realista y coherente entre si:
+  - estado de los 14 nodos (casi todos UP; un ataque en curso pone en ALERT al objetivo y a los sensores),
+  - tabla de DROPs que crece (contadores de paquetes subiendo) cuando hay un ataque, y caduca cuando no,
+  - metricas de los exporters (formato Prometheus) y estado del cluster ONOS,
+  - salida linea por linea de cada ataque (nmap, hping3, sqlmap, ping), con pausas, para la consola en vivo.
+
+No tiene estado global propio salvo el de los DROPs/ataque en curso, que vive en una instancia de EstadoMock que
+crea server.py. Determinista donde importa (los comandos), con algo de azar donde ayuda al realismo (contadores).
+"""
+import random
+import time
+
+from inventory import TOPOLOGIA
+from attacks import PERFILES
+
+
+class EstadoMock:
+    """Lleva el 'mundo' simulado: que ataque esta en curso y que DROPs hay. server.py lo consulta en cada tick."""
+
+    def __init__(self):
+        self.ataque = None            # {"origen":..., "perfil":..., "destino":..., "ip_origen":...} o None
+        self.drops = {}               # ip -> {"switch","ip","prioridad","paquetes","ms","desde"}
+        self._nodos_caidos = set()
+
+    # ---- lo que server.py llama ----
+    def tick(self):
+        """Avanza el mundo un paso (se llama cada ~2 s). Hace crecer los DROPs si hay ataque y caducar si no."""
+        ahora = time.time()
+        if self.ataque:
+            ips = self._ips_del_ataque()
+            for i, ip in enumerate(ips):
+                d = self.drops.get(ip)
+                if not d:
+                    self.drops[ip] = {"switch": "sw-edge", "ip": ip, "prioridad": 42000, "paquetes": 0,
+                                       "ms": round(random.uniform(9, 22), 1), "desde": ahora}
+                    # el mismo bloqueo tambien aparece en los dos cores (3 switches por atacante), con 0-2 paquetes
+                    for sw in ("sw-core-1", "sw-core-2"):
+                        self.drops[f"{ip}@{sw}"] = {"switch": sw, "ip": ip, "prioridad": 42000,
+                                                    "paquetes": random.randint(0, 2), "ms": None, "desde": ahora}
+                else:
+                    d["paquetes"] += random.randint(3, 18)
+        # caducan los DROPs viejos sin ataque (300 s de inactividad, acelerado a ~20 s en mock para que se vea)
+        for k, d in list(self.drops.items()):
+            if ahora - d["desde"] > 20 and (not self.ataque or d["ip"] not in self._ips_del_ataque()):
+                del self.drops[k]
+
+    def estado_nodos(self):
+        """id -> 'UP' | 'DOWN' | 'ALERT'. ALERT = el objetivo y los sensores mientras hay un ataque en curso."""
+        est = {}
+        en_alerta = {"server", "node-sec-1", "node-sec-2", "sw-edge"} if self.ataque else set()
+        for n in TOPOLOGIA["nodos"]:
+            if n["id"] == "internet":
+                continue
+            if n["id"] in self._nodos_caidos:
+                est[n["id"]] = "DOWN"
+            elif n["id"] in en_alerta:
+                est[n["id"]] = "ALERT"
+            else:
+                est[n["id"]] = "UP"
+        return est
+
+    def tabla_drops(self):
+        return sorted(self.drops.values(), key=lambda d: (d["ip"], d["switch"]))
+
+    def telemetria(self):
+        alertas = random.randint(40, 120) if self.ataque else random.randint(0, 3)
+        return {
+            "onos": [{"id": f"node-ctrl-{i}", "estado": "READY"} for i in (1, 2, 3)],
+            "sensores": {
+                "node-sec-1": {"docker": {"r5-suricata": "up", "r5-integrador": "up", "r5-exporter": "up"},
+                               "alertas_ultimo_minuto": alertas,
+                               "paquetes_capturados": 100000 + int(time.time()) % 50000,
+                               "bloqueo_ms_p95": round(random.uniform(11, 18), 1)},
+                "node-sec-2": {"docker": {"r5-suricata": "up", "r5-integrador": "up"},
+                               "alertas_ultimo_minuto": alertas,
+                               "paquetes_capturados": 98000 + int(time.time()) % 50000,
+                               "bloqueo_ms_p95": round(random.uniform(11, 18), 1)},
+            },
+        }
+
+    def metricas_prometheus(self, sensor):
+        """Texto en formato Prometheus, como lo devolveria :9108/metrics, para que telemetry.py lo pueda parsear igual."""
+        a = random.randint(40, 120) if self.ataque else random.randint(0, 3)
+        return (f"# HELP r5_dispositivos_conectados hosts\n"
+                f"r5_dispositivos_conectados 3\n"
+                f"r5_alertas_ultimo_minuto {a}\n"
+                f"r5_bloqueo_alerta_a_201_ms {round(random.uniform(11, 18), 1)}\n"
+                f"r5_suricata_paquetes_capturados_total {100000 + int(time.time()) % 50000}\n")
+
+    # ---- ataque ----
+    def iniciar_ataque(self, origen, perfil, destino, ip_origen):
+        self.ataque = {"origen": origen, "perfil": perfil, "destino": destino, "ip_origen": ip_origen}
+
+    def detener_ataque(self):
+        self.ataque = None
+
+    def _ips_del_ataque(self):
+        # nmap/syn/sqlmap/icmp desde host-jhon salen de su IP; un flood podria simular varios origenes, pero aqui
+        # cada perfil usa una sola IP de origen (la del host atacante).
+        return [self.ataque["ip_origen"]] if self.ataque else []
+
+
+def salida_de_ataque(perfil, destino, ip_origen):
+    """Generador: va soltando las lineas que imprimiria el ataque `perfil`, con pausas realistas. server.py lo
+    consume en un hilo y manda cada linea por SSE. Termina solo (los perfiles mock son acotados)."""
+    nombre = PERFILES[perfil]["nombre"]
+    yield f"$ {PERFILES[perfil]['construir'](destino)}"
+    time.sleep(0.3)
+    if perfil == "nmap":
+        yield f"Starting Nmap 7.94 ( https://nmap.org ) desde {ip_origen}"
+        time.sleep(0.4)
+        yield f"Nmap scan report for {destino}"
+        time.sleep(0.3)
+        yield "Host is up (0.00032s latency)."
+        for p, s in [(22, "open"), (80, "open"), (443, "open"), (3306, "filtered"), (8080, "closed")]:
+            time.sleep(0.25)
+            yield f"Discovered port {p}/tcp {s} on {destino}"
+        time.sleep(0.3)
+        yield "Nmap done: 1 IP address (1 host up) scanned in 2.6 seconds"
+    elif perfil == "syn":
+        yield f"HPING {destino} (eth0 {destino}): S set, 40 headers + 0 data bytes"
+        for i in range(0, 2000, 250):
+            time.sleep(0.3)
+            yield f"  ... {i+250} paquetes SYN enviados a {destino}:8101"
+        time.sleep(0.3)
+        yield "--- estadisticas hping ---"
+        yield "2000 paquetes transmitidos, 0 respuestas (100% filtrados -> el DROP esta activo)"
+    elif perfil == "sqlmap":
+        for linea in ["[*] iniciando sqlmap en modo batch",
+                      "[INFO] probando conexion a la URL objetivo",
+                      "[INFO] comprobando si el parametro 'id' es dinamico",
+                      "[WARNING] el objetivo no responde (posible DROP del IDS perimetral)",
+                      "[INFO] probando inyeccion SQL en el parametro GET 'id'",
+                      "[CRITICAL] la conexion se restablecio: el trafico fue bloqueado",
+                      "[*] finalizado"]:
+            time.sleep(0.5)
+            yield linea
+    elif perfil == "icmp":
+        yield f"HPING {destino} (eth0 {destino}): icmp mode set, 28 headers + 0 data bytes"
+        for i in range(0, 1000, 150):
+            time.sleep(0.3)
+            yield f"  ... {i+150} paquetes ICMP enviados a {destino}"
+        yield "1000 paquetes transmitidos"
+    yield f"[fin del ataque simulado: {nombre}]"

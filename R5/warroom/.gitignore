@@ -1,0 +1,2 @@
+# El inventario real lleva las IP de gestion del laboratorio: no se versiona (solo la plantilla .example).
+config/inventory.json
