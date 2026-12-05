@@ -18,29 +18,46 @@ MOCK_MODE=1 python3 R5/warroom/server.py
 Abre `http://localhost:8800/`. Todo está simulado: nodos UP, un ataque genera DROPs crecientes y salida en la
 consola, las métricas se mueven. Sirve para ver y ensayar la interfaz completa antes de conectarla al laboratorio.
 
-## Conectarlo al laboratorio real
+## Conectarlo al laboratorio real (slice de 14 VM)
 
-1. Copia el inventario y rellénalo con las IP de gestión reales y tu llave SSH:
-   ```bash
-   cp R5/warroom/config/inventory.example.json R5/warroom/config/inventory.json
-   # edita config/inventory.json: ssh.llave_privada, las IP de cada VM, onos.urls, exporters
-   ```
-   Los **nombres de las VM no se cambian** (son los del diagrama oficial: `sw-edge`, `node-ctrl-1/2/3`,
-   `node-sec-1/2`, `sw-core-1/2`, `sw-acc-1/2`, `host-jhon`, `host-bob`, `host-alice`, `server`). Las VM sin IP de
-   gestión en el inventario salen como DOWN (no hay cómo comprobarlas), es normal hasta que las completes.
+**Dónde corre.** El modo real necesita alcanzar por red *todas* las VMs, y en este slice la red del atacante
+(`10.20.11.x`) y la de gestión (`192.168.201.x`) solo se ven juntas desde **`sw-edge`** (es el nodo que ya usan el
+tablero y las mediciones para hacer SSH a los sensores). Por eso el modo real se corre **en `sw-edge`**, y abres el
+navegador desde tu laptop contra la IP de `sw-edge`. (Si tu laptop llega directo a `192.168.201.x`, puedes correrlo
+ahí; compruébalo con el prevuelo del paso 2.)
 
-2. Exporta las dos contraseñas (NO van en el repo):
+El inventario real de este slice ya viene listo en `config/inventory.slice14.json` (IPs de los sensores, `sw-edge`,
+`host-jhon`, `server`, ONOS y exporters). El War Room lo usa solo si no existe un `config/inventory.json` tuyo, así
+que **no tienes que copiar ni editar nada**. Las VMs sin IP de gestión (`sw-core-1/2`, `sw-acc-1/2`, `host-bob`,
+`host-alice`) saldrán DOWN hasta que les pongas su IP; un switch con DROPs activos sale ALERT igual.
+
+**En `sw-edge`:**
+
+1. Trae lo último y prepara las claves (NO van en el repo). El acceso a los sensores es por contraseña, como el
+   tablero, así que necesitas `sshpass`:
    ```bash
-   export R5_PASS='la-clave-de-ubuntu'   # para el sudo remoto (docker exec, nmap, hping3...)
-   export ONOS_PASS='la-clave-de-onos'   # para ONOS REST (/cluster)
+   cd ~/proyecto-sdn && git pull
+   sudo apt-get install -y sshpass          # si falta
+   export R5_PASS='la-clave-de-ubuntu'      # sudo/SSH remoto (docker exec, r5ctl, nmap, hping3...)
+   export ONOS_PASS='la-clave-de-onos'      # ONOS REST (/cluster); por defecto del lab suele ser "rocks"
    ```
-   Si usas contraseña SSH en vez de llave, deja `ssh.llave_privada` en `null` e instala `sshpass` (como el resto
-   de herramientas de R5).
+
+2. Chequea el alcance antes de arrancar (dice qué verás en verde y qué en rojo, sin tocar nada):
+   ```bash
+   python3 R5/warroom/prevuelo.py
+   ```
 
 3. Arranca:
    ```bash
    python3 R5/warroom/server.py
    ```
+
+4. Desde tu **laptop**, abre `http://<IP de sw-edge>:8800/` (el server escucha en `0.0.0.0`). Si entras por SSH a
+   `sw-edge` en `10.20.11.14`, esa es la IP.
+
+Para usar otras IPs (p. ej. completar las de los cores/hosts, o correrlo en otra máquina), copia
+`config/inventory.slice14.json` a `config/inventory.json` y edítalo: tu `inventory.json` tiene prioridad y está en
+`.gitignore`, así que no se sube.
 
 ## Los 4 módulos
 

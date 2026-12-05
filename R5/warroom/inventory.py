@@ -15,12 +15,16 @@ import os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 INVENTARIO = os.path.join(AQUI, "config", "inventory.json")
+SLICE14 = os.path.join(AQUI, "config", "inventory.slice14.json")
 EJEMPLO = os.path.join(AQUI, "config", "inventory.example.json")
 
 
 def cargar_inventario(ruta=None):
-    """Devuelve el inventario como dict. Usa config/inventory.json si existe; si no, el .example (sirve para MOCK_MODE)."""
-    ruta = ruta or (INVENTARIO if os.path.exists(INVENTARIO) else EJEMPLO)
+    """Devuelve el inventario como dict. Orden de preferencia: config/inventory.json (el tuyo, si lo creas) ->
+    config/inventory.slice14.json (el del slice real, versionado) -> config/inventory.example.json. Asi, en sw-edge,
+    un `git pull` deja el modo real listo sin copiar nada; y MOCK_MODE funciona con cualquiera de los tres."""
+    if ruta is None:
+        ruta = next((p for p in (INVENTARIO, SLICE14, EJEMPLO) if os.path.exists(p)), EJEMPLO)
     with open(ruta, encoding="utf-8") as f:
         return json.load(f)
 
