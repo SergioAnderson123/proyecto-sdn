@@ -63,7 +63,7 @@ def test_servicio_sin_catalogo_no_genera_flujo(pol):
 
 
 def test_switch_de_confianza_total_no_lleva_tablas_de_rol(pol):
-    f = pt.flujos_dispositivo(pol, S2)
+    f = [x for x in pt.flujos_dispositivo(pol, S2) if x["priority"] != pt.PRIO_LLDP_REFUERZO]
     assert len(f) == 2 and f[0]["tableId"] == 0 and f[1]["tableId"] == 0
     assert f[0]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 4096}]
     assert f[1]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 65535}]
@@ -248,7 +248,7 @@ def test_el_dhcp_del_cliente_va_al_controlador_sobre_la_sesion(pol):
 def test_un_switch_de_acceso_lleva_el_dhcp_y_la_cuarentena_pero_el_core_no(pol):
     acceso = pt.flujos_dispositivo(pol, "of:00000000000000aa")
     assert any(f["priority"] == pt.PRIO_DHCP for f in acceso) and any(f["priority"] == pt.PRIO_CUARENTENA for f in acceso)
-    assert pt.flujos_dispositivo(pol, S2) == pt.flujos_confianza(pol, S2)       # confianza total (Core): ni tablas ni DHCP ni cuarentena
+    assert pt.flujos_dispositivo(pol, S2) == pt.flujos_lldp(S2) + pt.flujos_confianza(pol, S2)   # confianza total (Core): ni tablas ni DHCP ni cuarentena
 
 
 def test_lo_que_no_tiene_sesion_va_a_la_cuarentena_y_solo_alcanza_arp_y_el_portal(pol):
@@ -317,6 +317,19 @@ def test_reenvio_proactivo_nunca_inunda(pol):
             for i in f["treatment"]["instructions"]:
                 if i.get("type") == "OUTPUT":
                     assert i["port"] not in ("NORMAL", "FLOOD", "ALL")
+
+
+def test_lldp_y_bddp_van_al_controlador_sobre_la_confianza(pol):
+    f = pt.flujos_lldp(S2)
+    assert len(f) == 2
+    for x in f:
+        assert x["priority"] == pt.PRIO_LLDP_REFUERZO > pt.PRIO_CONFIANZA
+        assert x["treatment"]["instructions"] == [{"type": "OUTPUT", "port": "CONTROLLER"}]
+    assert {x["selector"]["criteria"][0]["ethType"] for x in f} == {"0x88cc", "0x8942"}
+
+
+def test_todo_switch_lleva_lldp_aunque_no_tenga_confianza(pol):
+    assert {f["priority"] for f in pt.flujos_dispositivo(pol, S1)} >= {pt.PRIO_LLDP_REFUERZO}
 
 
 def test_reenvio_proactivo_tambien_cubre_confianza_y_portal(pol):

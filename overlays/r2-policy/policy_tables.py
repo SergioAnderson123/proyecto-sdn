@@ -35,6 +35,7 @@ PRIO_PORTAL_RETORNO = 40002  # reescritura de la respuesta del portal: sobre el 
 PRIO_PORTAL = 35000          # tráfico al portal y desvío del HTTP; bajo la sesión (40001): con sesión nunca se desvía
 PRIO_DHCP = 40500            # DHCP del cliente (UDP 68 -> 67) al controlador: sobre la sesión (40001), si no la tabla de rol lo descarta; bajo la lista negra
 PRIO_CUARENTENA = 1000       # todo lo que no tiene sesión ni otra regla: a la tabla de cuarentena (solo ARP y portal)
+PRIO_LLDP_REFUERZO = 40100   # LLDP/BDDP sobre la confianza (40001): ver flujos_lldp
 TABLA_CUARENTENA = 99        # tabla/VLAN de cuarentena si policy.yaml no dice otra
 
 
@@ -213,6 +214,21 @@ def flujos_confianza(politica: dict, dpid: str) -> List[dict]:
     return flujos
 
 
+def flujos_lldp(dpid: str) -> List[dict]:
+    """LLDP/BDDP sobre la confianza (docs/DISENO_FASE_E.md §3.3, "capa de refuerzo").
+
+    `flujos_confianza` casa por VLAN_VID, sin filtrar por ethertype, a prioridad 40001: en un puerto de confianza eso
+    se traga el LLDP/BDDP antes de que llegue al catch-all genérico de R1 (prioridad 40000), y ONOS pierde el enlace
+    aunque el cable siga arriba (confirmado en vivo: `GET /onos/v1/topology` con los 5 switches conectados pero
+    `clusters` > 1). Con reenvío NORMAL no se nota (OVS conmuta localmente sin necesitar el enlace en ONOS), pero el
+    vigilante en modo proactivo SÍ depende de que ONOS vea la topología real. Va en todos los switches, confíen o no:
+    es inerte donde ya no había confianza de por medio."""
+    return [
+        _base(dpid, 0, PRIO_LLDP_REFUERZO, [{"type": "ETH_TYPE", "ethType": "0x88cc"}], [{"type": "OUTPUT", "port": "CONTROLLER"}]),
+        _base(dpid, 0, PRIO_LLDP_REFUERZO, [{"type": "ETH_TYPE", "ethType": "0x8942"}], [{"type": "OUTPUT", "port": "CONTROLLER"}]),
+    ]
+
+
 def flujos_dhcp(dpid: str) -> List[dict]:
     """El DHCP del cliente (UDP 68 -> 67) va al controlador, donde lo atiende la app DHCP de ONOS (que responde por el mismo puerto).
 
@@ -285,7 +301,7 @@ def flujos_portal(politica: dict, dpid: str) -> List[dict]:
 
 def flujos_dispositivo(politica: dict, dpid: str) -> List[dict]:
     """Todo lo que R2 instala en un switch. Los de confianza total no llevan tablas de rol (no tienen usuarios)."""
-    flujos = flujos_confianza(politica, dpid) + flujos_portal(politica, dpid)
+    flujos = flujos_lldp(dpid) + flujos_confianza(politica, dpid) + flujos_portal(politica, dpid)
     if politica["trusted"].get(dpid) != "all":
         flujos += flujos_dhcp(dpid) + flujos_cuarentena(politica, dpid)
         for rol, datos in politica["roles"].items():
