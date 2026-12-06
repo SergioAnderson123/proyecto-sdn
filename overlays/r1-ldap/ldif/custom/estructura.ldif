@@ -94,6 +94,19 @@ physicalDeliveryOfficeName: of:0000000000000001
 roomNumber: 3
 departmentNumber: 1
 
+# Superadmin: cuenta PERSONAL, como profesor01/02. Entra DIRECTO por el portal cautivo (portal.login_directo en
+# overlays/r2-policy/policy.yaml), sin necesitar un equipo ya autenticado por 802.1X: administra el sistema
+# (panel de administracion), no un equipo de aula. Por eso no lleva MAC, switch ni puerto.
+
+dn: uid=superadmin01,ou=users,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: superadmin01
+sn: Superadmin
+cn: superadmin01@example.org
+mail: superadmin01@example.org
+userPassword: password123
+departmentNumber: 4
+
 # ---------------------------------- Grupos ---------------------------------- #
 # Grupo de Profesores
 
@@ -118,6 +131,13 @@ dn: cn=soporteTI,ou=groups,dc=example,dc=org
 objectClass: groupOfNames
 cn: soporteTI
 member: uid=support01,ou=users,dc=example,dc=org
+
+# Grupo de Superadmin
+
+dn: cn=superadmin,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: superadmin
+member: uid=superadmin01,ou=users,dc=example,dc=org
 
 # Invitados (entran por el portal cautivo; sin MAC ni puerto asignados)
 

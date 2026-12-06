@@ -365,9 +365,9 @@ def test_un_profesor_no_inicia_sesion_directo_desde_un_equipo_sin_sesion(sin_ses
     assert ev["tipo"] == "rechazado" and "ascenso" in ev["detalle"]
 
 
-def test_solo_el_invitado_entra_directo_desde_un_equipo_sin_sesion(sin_sesion, monkeypatch):
+def test_solo_invitado_y_superadmin_entran_directo_desde_un_equipo_sin_sesion(sin_sesion, monkeypatch):
     monkeypatch.setitem(GRUPOS, "guest01", ["invitado"])
-    assert pm.POLITICA["portal"]["login_directo"] == ["invitado"]
+    assert set(pm.POLITICA["portal"]["login_directo"]) == {"invitado", "superadmin"}
     r = _login(sin_sesion, "guest01")
     assert r.status_code == 200 and r.json()["rol"] == "Invitado" and r.json()["tabla"] == 50
     session_store.remove_session(MAC)

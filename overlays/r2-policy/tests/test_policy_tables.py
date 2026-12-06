@@ -88,7 +88,7 @@ def test_switch_de_acceso_lleva_puerto_de_confianza_y_las_tablas_de_rol(pol):
     assert len(confianza) == 2
     assert confianza[0]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 4096}, {"type": "IN_PORT", "port": 4}]
     assert confianza[1]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 65535}, {"type": "IN_PORT", "port": 4}]
-    assert {x["tableId"] for x in f} == {0, 10, 20, 40, 50, 99}      # 99 = cuarentena
+    assert {x["tableId"] for x in f} == {0, 10, 20, 40, 45, 50, 99}      # 99 = cuarentena
 
 
 def test_switch_desconocido_no_recibe_nada(pol):
@@ -102,7 +102,7 @@ def test_la_prioridad_de_rol_no_pisa_la_banda_de_r1_r5():
 
 def test_los_flujos_con_pop_vlan_exigen_el_vlan_vid_de_su_rol(pol):
     # sin VLAN_VID, OVS responde MATCH_INCONSISTENT al pop_vlan (visto en el laboratorio)
-    for rol, tabla in (("docente", 10), ("alumno", 20), ("soporte", 40), ("invitado", 50)):
+    for rol, tabla in (("docente", 10), ("alumno", 20), ("soporte", 40), ("superadmin", 45), ("invitado", 50)):
         for x in pt.flujos_tabla_rol(pol, S1, rol, tabla):
             if x["priority"] == pt.PRIO_ROL:
                 assert {"type": "VLAN_VID", "vlanId": tabla} in x["selector"]["criteria"]
@@ -111,6 +111,19 @@ def test_administrador_alcanza_todos_los_servicios_del_catalogo(pol):
     d = destinos(pt.flujos_tabla_rol(pol, S1, "soporte", 40))
     assert d == {(s["ip"], int(s["tcp"])) for s in pol["services"].values()}
     assert len(pt.flujos_tabla_rol(pol, S1, "soporte", 40)) == len(pol["services"]) + 3   # + ARP + portal + DROP
+
+
+def test_superadmin_tiene_su_propia_tabla_pero_el_mismo_alcance_que_soporte(pol):
+    # Rol de red distinto de soporte (otra VLAN/tabla: 45, no 40) pero misma matriz -> mismo alcance de servicios.
+    assert pol["roles"]["superadmin"]["tabla"] == 45
+    assert pol["roles"]["superadmin"]["matriz"] == pol["roles"]["soporte"]["matriz"]
+    d = destinos(pt.flujos_tabla_rol(pol, S1, "superadmin", 45))
+    assert d == {(s["ip"], int(s["tcp"])) for s in pol["services"].values()}
+
+
+def test_superadmin_entra_directo_por_el_portal_sin_equipo_802_1x(pol):
+    assert "superadmin" in pt.roles_login_directo(pol)
+    assert pol["portal"]["grupos"]["superadmin"] == "superadmin"
 
 
 def test_solo_los_flujos_de_sesion_se_consideran_huerfanos():
@@ -189,7 +202,7 @@ def test_el_desvio_queda_bajo_la_sesion_de_r2(pol):
 
 
 def test_con_sesion_todos_los_roles_alcanzan_el_portal_para_cerrar_sesion(pol):
-    for rol, tabla in (("docente", 10), ("alumno", 20), ("soporte", 40), ("invitado", 50)):
+    for rol, tabla in (("docente", 10), ("alumno", 20), ("soporte", 40), ("superadmin", 45), ("invitado", 50)):
         cs = [{x["type"]: x for x in f["selector"]["criteria"]} for f in pt.flujos_tabla_rol(pol, S1, rol, tabla)]
         assert any(c.get("IPV4_DST", {}).get("ip") == "10.0.0.60/32" and c["TCP_DST"]["tcpPort"] == 8080 for c in cs if "TCP_DST" in c)
 
@@ -310,7 +323,7 @@ def test_reenvio_por_lista_de_switches_activa_solo_esos(pol):
 def test_reenvio_proactivo_no_cambia_ninguna_politica_solo_la_entrega(pol):
     # mismas coincidencias y mismas prioridades; solo cambia el "a donde" (invariante #2 de DISENO_FASE_E.md)
     proactivo = {**pol, "reenvio": "proactivo"}
-    for rol, tabla in (("docente", 10), ("alumno", 20), ("soporte", 40), ("invitado", 50)):
+    for rol, tabla in (("docente", 10), ("alumno", 20), ("soporte", 40), ("superadmin", 45), ("invitado", 50)):
         normales = pt.flujos_tabla_rol(pol, S1, rol, tabla)
         proactivos = pt.flujos_tabla_rol(proactivo, S1, rol, tabla)
         assert len(normales) == len(proactivos)

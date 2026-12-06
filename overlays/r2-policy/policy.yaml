@@ -8,6 +8,11 @@ roles:
   alumno:  {matriz: student,   tabla: 20}
   soporte: {matriz: administrator, tabla: 40}   # soporte TI (grupo LDAP soporteTI); la tabla 30 queda reservada a IoT/MAB
   invitado: {matriz: guest, tabla: 50}          # invitados y equipos sin 802.1X: entran por el portal cautivo con usuario y contraseña
+  # Superadmin (grupo LDAP superadmin): administra el sistema (panel de administracion), no es un rol de red
+  # distinto de soporte -> reusa la matriz `administrator` (mismo acceso de red a los servicios del catalogo),
+  # pero con su propia tabla/VLAN para no mezclar sesiones ni poder distinguirlo si mas adelante necesita algo
+  # propio. Entra directo por el portal (`portal.login_directo`), no por 802.1X: no esta atado a un equipo de aula.
+  superadmin: {matriz: administrator, tabla: 45}
 
 # Ascenso por el portal cautivo: un equipo autenticado por 802.1X con el rol {base} puede subir al rol {destino} cuando una persona
 # entra en el portal con SU usuario y contraseña de LDAP (grupo con ese rol), desde el mismo equipo (misma MAC) y en la ubicación que
@@ -41,10 +46,10 @@ portal:
   # grupo LDAP -> rol. Red cableada: solo los INVITADOS entran al portal desde un equipo sin sesion. Alumnos y administradores entran por
   # 802.1X con el certificado de un equipo registrado de la universidad (alumno y soporteTI NO estan aqui: una laptop personal usa la red
   # inalambrica, no el cable). El profesor figura solo para el ascenso: sube un equipo registrado, nunca entra directo.
-  grupos: {profesor: docente, invitado: invitado}
+  grupos: {profesor: docente, invitado: invitado, superadmin: superadmin}
   # Roles que pueden iniciar sesion DIRECTAMENTE desde un equipo sin sesion. El resto (docente) solo entra subiendo un equipo que ya esta
   # autenticado por 802.1X (seccion `ascenso`): asi un profesor siempre queda atado a un equipo con certificado. Sin esta clave, todos.
-  login_directo: [invitado]
+  login_directo: [invitado, superadmin]
   # Duración máxima de una sesión del portal (s), por rol; al vencer se borra el flujo y hay que volver a entrar.
   # Las de 802.1X no vencen: terminan cuando el agente del host avisa del cierre (POST /sessions/logout).
   duracion_s: {invitado: 1800, default: 28800}
