@@ -12,67 +12,69 @@ Integrantes: Santiago Gabriel Linares Rivera, Mariana Jimena Huertas Oliva, Serg
 
 ## Estructura
 
+**Esta es la estructura real de la rama `redesign/arch-v2`.** Si en algún doc viejo ves rutas como `R1/`,
+`R2/`, `R5/`, `R1/shared/policy_mapper` o `R2/policy/`, están desactualizadas: todo ese código se movió a
+`infra/`, `apps/` y `overlays/` (ver commits "Estructura: ..." en el historial). `R1`/`R2`/`R5` siguen
+existiendo solo como nombres informales de los tres requerimientos del curso (control de acceso, restricción
+de recursos, seguridad perimetral), no como carpetas.
+
 ```
-R1/   Control de acceso: 802.1X/EAP-TLS, OpenLDAP, FreeRADIUS, Policy Mapper (base) y stack Docker
-  compose.yml            stack de laboratorio (ONOS, Mininet, OpenLDAP, Policy Mapper, FreeRADIUS)
-  flujos_R1_R2.md        flujos de R1 y R2 (transcripción de los diagramas)  ·  diagramas/
-  shared/                LDAP, Policy Mapper, topología Mininet base y supplicants
-  radius/  mininet/  policy_mapper/   imágenes y configuración de cada servicio
-  deploy/controller/     despliegue en la VM Controller de VNRT
-R2/   Restricción de recursos: tablas de rol, fallback MAB, portal cautivo y panel
-  policy/                policy.yaml, policy_tables.py y portal_auth.py (se montan en el Policy Mapper)
-  mininet/               topología R2, admisión y servicios de prueba
-  mab_vm/  fallback/     fallback MAB de VM y overrides de compose
-  portal_cautivo/  panel_accesos/  tests/  diagramas/
-R5/   Seguridad perimetral: Suricata + integrador hacia ONOS
-  codigo/  cli/  lab/  suricata/  tests/
-  pruebas/               scripts, evidencia (JSON, capturas, pcap) y resultados de Docker y VNRT
-  deploy/ids/            despliegue de los dos sensores IDS (slice de 14 VM); topologia.example.yaml describe cores, puertos y NIC; prioridades.yaml es el mapa único de prioridades R1/R2/R5
-docs/   entregables y documentos del curso (no son código de un requerimiento)
+infra/      Un compose por rol de VM, sin fases por requerimiento
+  ctrl/                 ONOS, OpenLDAP, Policy Mapper, FreeRADIUS (./up.sh levanta los 3 nodos ctrl-1/2/3)
+  ids/                  Los dos sensores IDS (Suricata + integrador); topologia.yaml describe cores/puertos/NIC
+  core/                 sw-core-1/2 en contenedor (equivalente de laboratorio a las VM sw-core-* de VNRT)
+  server/               Los "servicios" de la matriz de roles (virtual_library, grade_system, etc.), uno por contenedor
+apps/       Código de cada servicio, montado como volumen por su compose en infra/
+  onos/policy_mapper/    El Policy Mapper (FastAPI): sesiones, portal, ascenso, Session Manager, eventos
+  radius/                FreeRADIUS (raddb)
+  ids/                   Integrador hacia ONOS + Suricata
+overlays/   Configuración/política que se monta sobre los apps de arriba
+  r1-ldap/               Estructura LDAP (ldif)
+  r2-policy/             policy.yaml, policy_tables.py, portal_auth.py, vigilante.py (reenvío proactivo), tests/
+  r5-ids/                Reglas de Suricata (local.rules)
+  prioridades.yaml       Mapa único de prioridades OpenFlow entre R1/R2/R5
+tests/      Pruebas que no viven junto a su app/overlay
+  playground/            Código de milestones R1/R2/R5 ya retirados del repo (portal_cautivo, agente 802.1X,
+                         slice.py, supplicants, mab_vm): no es parte del despliegue real en infra/apps/overlays,
+                         pero sigue teniendo pruebas y sirve de referencia/base para retomar esas piezas.
+docs/       Entregables, guías de despliegue y bitácoras de avance
 ```
 
-R1 y R2 comparten el Policy Mapper: el código base está en `R1/shared/policy_mapper/` y los módulos de R2 en `R2/policy/`. `R1/compose.yml` monta ambas carpetas (`PYTHONPATH=/app:/r2_policy`).
+El Policy Mapper es compartido entre R1 y R2: el código vive en `apps/onos/policy_mapper/`, y la política de
+R2 (`policy.yaml`, `policy_tables.py`) en `overlays/r2-policy/`, montada ahí por `infra/ctrl/compose.yml`.
 
-Cada requerimiento tiene su propio README con los comandos de arranque y de prueba: [R1](R1/README.md), [R2](R2/README.md) y [R5](R5/flujos_R5.md).
+Para desplegar en una VNRT nueva o entender el estado real de cada pieza, ver `docs/` — en particular
+`docs/DESPLIEGUE_UBUNTU.md` (guía de despliegue completa) y las bitácoras `docs/AVANCE_*.md` y
+`docs/PENDIENTES_*.md` (estado real de lo que falta, por tema y fecha).
 
 ## Pila
 
 ONOS (REST 8181, OpenFlow 1.3 en 6653), Open vSwitch, FreeRADIUS, OpenLDAP, Policy Mapper (FastAPI), Suricata (ET Open + `local.rules`), Python 3 + `requests`.
 
-## Ejecutar el integrador (R5)
+## Levantar el stack (R5, seguridad perimetral)
 
 ```
-export ONOS_URL=http://localhost:8181/onos/v1 ONOS_USER=<user> ONOS_PASS=<pass>
-export EVE_PATH=<ruta>/eve-alerts.json STATE_PATH=./state.json
-DRY_RUN=1 python3 R5/codigo/integrador.py   # simulación sin tocar ONOS
+cd infra/ids && ./up.sh      # un sensor IDS (Suricata + integrador); necesita infra/ids/.env (ver .env.example)
 ```
 
-El resto de parámetros (`HOME_NET`, `LISTA_BLANCA`, `CORE_DEVICE`, `P_R5`, `POLL_SEC`...) también se leen del entorno; ver [`R5/r5.env.example`](R5/r5.env.example).
-
-## Laboratorio en vivo con vistas profesionales
-
-```
-docker compose -f R5/lab/docker/compose.yml up -d --build
-```
-
-| Vista | URL | Qué muestra |
-|---|---|---|
-| Grafana (tablero "R5 · Seguridad perimetral") | http://localhost:3000 | Bloqueos, alertas por firma, tiempos alerta → bloqueo, espejo, captura de Suricata, TCAM |
-| EveBox ([jasonish/evebox](https://github.com/jasonish/evebox), MIT) | http://localhost:5636 | Consola de alertas de Suricata |
-| Panel de escenarios | http://localhost:8080 | Narración de cada ataque |
-
-Los ataques se lanzan con `R5/pruebas/correr_escenarios.ps1`. Las métricas salen de `R5/lab/docker/monitoring/exporter.py`; el tablero se regenera con `gen_dashboard.py`.
+El integrador (`apps/ids/integrador/integrador.py`) lee `ONOS_URL`, `ONOS_USER`, `ONOS_PASS`, `EVE_PATH`,
+`STATE_PATH`, `HOME_NET`, `LISTA_BLANCA`, `CORE_DEVICE`, `P_R5`, `POLL_SEC`, `RECONCILE_SEC`... del entorno
+(`infra/ids/.env`, a partir de `infra/ids/.env.example`).
 
 ## Administrar R5 desde la terminal (CLI)
 
 ```
-python3 R5/cli/r5ctl.py estado               # bloqueos, espejo y últimas alertas
-python3 R5/cli/r5ctl.py bloqueos
-python3 R5/cli/r5ctl.py alertas -n 20
-python3 R5/cli/r5ctl.py bloquear 10.0.1.100 --seg 600
-python3 R5/cli/r5ctl.py desbloquear 10.0.1.100   # falso positivo
+python3 apps/ids/integrador/r5ctl.py estado               # bloqueos, espejo y últimas alertas
+python3 apps/ids/integrador/r5ctl.py bloqueos
+python3 apps/ids/integrador/r5ctl.py alertas -n 20
+python3 apps/ids/integrador/r5ctl.py bloquear 10.0.1.100 --seg 600
+python3 apps/ids/integrador/r5ctl.py desbloquear 10.0.1.100   # falso positivo
 ```
 
-Usa las mismas variables de entorno que el integrador. Tras `desbloquear`, el integrador olvida la IP en su próxima reconciliación (`RECONCILE_SEC`, 10 s por defecto) y vuelve a bloquearla si reincide.
+Usa las mismas variables de entorno que el integrador. Tras `desbloquear`, el integrador olvida la IP en su
+próxima reconciliación (`RECONCILE_SEC`, 10 s por defecto) y vuelve a bloquearla si reincide.
+
+(El laboratorio con Grafana/EveBox/panel de escenarios que hubo en versiones anteriores del proyecto ya no
+está en este repo: no hay ningún `docker-compose` de ese stack en `redesign/arch-v2`.)
 
 No subir credenciales al repo: usar variables de entorno.
