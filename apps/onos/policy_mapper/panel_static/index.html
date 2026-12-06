@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel de administración · SDN Zero Trust</title>
+<style>
+  :root { --bg:#13161b; --panel:#1b1f27; --border:#2b313c; --text:#e6e9ef; --muted:#8b93a1;
+          --accent:#4f8cff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 20px; border-bottom:1px solid var(--border); }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .quien { color:var(--muted); font-size:13px; }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  .oculto { display:none !important; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:18px; }
+  .card h2 { font-size:14px; margin:0 0 12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  label { display:block; font-size:13px; margin-bottom:4px; color:var(--muted); }
+  input, select, button { font-size:14px; }
+  input, select { width:100%; padding:8px 10px; border-radius:6px; border:1px solid var(--border); background:#0f1216; color:var(--text); }
+  button { cursor:pointer; padding:8px 14px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; font-weight:600; }
+  button.secundario { background:transparent; border-color:var(--border); color:var(--text); }
+  button.peligro { background:var(--bad); border-color:var(--bad); }
+  .fila { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+  .fila > div { flex:1; min-width:140px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .pill.ok { background:rgba(63,185,80,.15); color:var(--ok); }
+  .pill.bad { background:rgba(248,81,73,.15); color:var(--bad); }
+  .pill.warn { background:rgba(210,153,34,.15); color:var(--warn); }
+  .error { color:var(--bad); font-size:13px; margin-top:8px; }
+  .login-wrap { display:flex; align-items:center; justify-content:center; min-height:90vh; }
+  .login-card { width:320px; }
+  .tabs { display:flex; gap:6px; margin-bottom:16px; border-bottom:1px solid var(--border); }
+  .tabs button { background:transparent; border:none; border-radius:0; padding:10px 14px; color:var(--muted); font-weight:600; }
+  .tabs button.activo { color:var(--text); border-bottom:2px solid var(--accent); }
+  .flow-cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .flow-cols pre { background:#0f1216; border:1px solid var(--border); border-radius:6px; padding:10px; font-size:11px;
+                   max-height:420px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+
+<div id="vista-login" class="login-wrap">
+  <div class="card login-card">
+    <h2>Panel de administración</h2>
+    <p class="muted" style="font-size:13px;margin-top:-6px">Solo el grupo LDAP <code>superadmin</code> entra aquí.</p>
+    <label>Usuario</label>
+    <input id="login-usuario" placeholder="p. ej. superadmin01" autofocus>
+    <div style="height:10px"></div>
+    <label>Contraseña</label>
+    <input id="login-clave" type="password">
+    <div style="height:14px"></div>
+    <button id="login-boton" style="width:100%">Entrar</button>
+    <div id="login-error" class="error oculto"></div>
+  </div>
+</div>
+
+<div id="vista-panel" class="oculto">
+  <header>
+    <h1>Panel de administración · SDN Zero Trust</h1>
+    <div><span class="quien" id="quien-soy"></span> &nbsp;
+      <button class="secundario" id="boton-salir">Cerrar sesión</button></div>
+  </header>
+  <main>
+    <div class="tabs">
+      <button data-tab="sesiones" class="activo">Sesiones</button>
+      <button data-tab="eventos">Eventos</button>
+      <button data-tab="permisos">Permisos por usuario</button>
+      <button data-tab="validacion">Validación visual</button>
+    </div>
+
+    <section id="tab-sesiones">
+      <div class="card">
+        <h2>Sesiones activas</h2>
+        <button class="secundario" id="refrescar-sesiones">Actualizar</button>
+        <div style="height:10px"></div>
+        <table>
+          <thead><tr><th>Usuario</th><th>MAC</th><th>Rol</th><th>Switch:Puerto</th><th>Método</th><th>Excepciones</th></tr></thead>
+          <tbody id="tabla-sesiones"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-eventos" class="oculto">
+      <div class="card">
+        <h2>Bitácora de accesos</h2>
+        <button class="secundario" id="refrescar-eventos">Actualizar</button>
+        <div style="height:10px"></div>
+        <table>
+          <thead><tr><th>Hora</th><th>Tipo</th><th>Usuario</th><th>MAC</th><th>Detalle</th></tr></thead>
+          <tbody id="tabla-eventos"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-permisos" class="oculto">
+      <div class="card">
+        <h2>Nueva excepción</h2>
+        <p class="muted" style="font-size:13px;margin-top:-6px">Permite o niega, solo para un usuario puntual, un
+          servicio que su rol trata distinto (anula la regla genérica de su rol mientras tenga sesión).</p>
+        <div class="fila">
+          <div><label>Usuario (LDAP)</label><input id="permiso-usuario" placeholder="p. ej. alumno01"></div>
+          <div><label>Servicio</label><select id="permiso-servicio"></select></div>
+          <div><label>Permitido</label>
+            <select id="permiso-valor"><option value="true">Sí (permitir)</option><option value="false">No (negar)</option></select>
+          </div>
+          <div style="flex:0"><button id="permiso-guardar">Guardar</button></div>
+        </div>
+        <div id="permiso-error" class="error oculto"></div>
+      </div>
+      <div class="card">
+        <h2>Excepciones vigentes</h2>
+        <button class="secundario" id="refrescar-permisos">Actualizar</button>
+        <div style="height:10px"></div>
+        <table>
+          <thead><tr><th>Usuario</th><th>Servicio</th><th>Permitido</th><th></th></tr></thead>
+          <tbody id="tabla-permisos"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-validacion" class="oculto">
+      <div class="card">
+        <h2>Flujos reales (ONOS) vs. esperados (policy.yaml)</h2>
+        <div class="fila">
+          <div><label>Switch</label><select id="validacion-switch"></select></div>
+          <div style="flex:0"><button class="secundario" id="refrescar-validacion">Comparar</button></div>
+        </div>
+        <div id="validacion-resumen" class="muted" style="font-size:13px;margin-top:10px"></div>
+        <div style="height:10px"></div>
+        <div class="flow-cols">
+          <div><div class="muted" style="font-size:12px;margin-bottom:4px">REALES EN EL SWITCH (appId org.campus.r2)</div><pre id="flows-reales"></pre></div>
+          <div><div class="muted" style="font-size:12px;margin-bottom:4px">ESPERADOS SEGÚN policy.yaml</div><pre id="flows-esperados"></pre></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const API = "";
+let TOKEN = localStorage.getItem("panel_token") || "";
+let USUARIO = localStorage.getItem("panel_usuario") || "";
+
+function cabeceras(extra) {
+  const h = Object.assign({ "Authorization": "Bearer " + TOKEN }, extra || {});
+  return h;
+}
+
+async function api(ruta, opciones) {
+  const resp = await fetch(API + ruta, Object.assign({ headers: cabeceras({ "Content-Type": "application/json" }) }, opciones || {}));
+  if (resp.status === 401) { cerrarSesionLocal(); throw new Error("Sesión de panel vencida"); }
+  const datos = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(datos.detail || ("Error " + resp.status));
+  return datos;
+}
+
+function mostrarPanel() {
+  document.getElementById("vista-login").classList.add("oculto");
+  document.getElementById("vista-panel").classList.remove("oculto");
+  document.getElementById("quien-soy").textContent = USUARIO;
+  cargarSesiones(); cargarPermisosServicios();
+}
+
+function cerrarSesionLocal() {
+  TOKEN = ""; USUARIO = "";
+  localStorage.removeItem("panel_token"); localStorage.removeItem("panel_usuario");
+  document.getElementById("vista-panel").classList.add("oculto");
+  document.getElementById("vista-login").classList.remove("oculto");
+}
+
+document.getElementById("login-boton").onclick = async () => {
+  const usuario = document.getElementById("login-usuario").value.trim();
+  const clave = document.getElementById("login-clave").value;
+  const err = document.getElementById("login-error");
+  err.classList.add("oculto");
+  try {
+    const r = await fetch(API + "/panel/login", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                   body: JSON.stringify({ usuario, clave }) });
+    const datos = await r.json();
+    if (!r.ok) throw new Error(datos.detail || "No se pudo iniciar sesión");
+    TOKEN = datos.token; USUARIO = datos.usuario;
+    localStorage.setItem("panel_token", TOKEN); localStorage.setItem("panel_usuario", USUARIO);
+    mostrarPanel();
+  } catch (e) { err.textContent = e.message; err.classList.remove("oculto"); }
+};
+
+document.getElementById("boton-salir").onclick = async () => {
+  try { await fetch(API + "/panel/logout", { method: "POST", headers: cabeceras() }); } catch (e) {}
+  cerrarSesionLocal();
+};
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.remove("activo"));
+  b.classList.add("activo");
+  ["sesiones", "eventos", "permisos", "validacion"].forEach(t =>
+    document.getElementById("tab-" + t).classList.toggle("oculto", t !== b.dataset.tab));
+  if (b.dataset.tab === "eventos") cargarEventos();
+  if (b.dataset.tab === "permisos") cargarPermisos();
+  if (b.dataset.tab === "validacion") cargarSwitches();
+});
+
+async function cargarSesiones() {
+  const datos = await api("/panel/sessions");
+  const filas = Object.entries(datos.sessions || {}).map(([mac, s]) => `
+    <tr><td>${s.username}</td><td>${mac}</td><td>${s.rol}</td><td>${s.dpid}:${s.port}</td>
+        <td>${s.metodo}${s.base ? " (ascenso de " + s.base + ")" : ""}</td>
+        <td>${(s.override_flow_ids || []).length || 0}</td></tr>`).join("");
+  document.getElementById("tabla-sesiones").innerHTML = filas || `<tr><td colspan="6" class="muted">Sin sesiones activas</td></tr>`;
+}
+document.getElementById("refrescar-sesiones").onclick = cargarSesiones;
+
+async function cargarEventos() {
+  const datos = await api("/panel/events?limit=100");
+  const filas = (datos.events || []).map(e => `
+    <tr><td>${new Date(e.t * 1000).toLocaleTimeString()}</td>
+        <td><span class="pill ${e.tipo === 'admitido' ? 'ok' : (e.tipo === 'rechazado' || e.tipo === 'conflicto' ? 'bad' : 'warn')}">${e.tipo}</span></td>
+        <td>${e.usuario || ""}</td><td>${e.mac || ""}</td><td>${e.detalle || ""}</td></tr>`).join("");
+  document.getElementById("tabla-eventos").innerHTML = filas || `<tr><td colspan="5" class="muted">Sin eventos</td></tr>`;
+}
+document.getElementById("refrescar-eventos").onclick = cargarEventos;
+
+async function cargarPermisosServicios() {
+  const datos = await api("/panel/permisos");
+  const sel = document.getElementById("permiso-servicio");
+  sel.innerHTML = (datos.services || []).map(s => `<option value="${s}">${s}</option>`).join("");
+}
+
+async function cargarPermisos() {
+  const datos = await api("/panel/permisos");
+  const filas = [];
+  for (const [usuario, permisos] of Object.entries(datos.permisos_usuario || {})) {
+    for (const [servicio, permitido] of Object.entries(permisos || {})) {
+      filas.push(`<tr><td>${usuario}</td><td>${servicio}</td>
+        <td><span class="pill ${permitido ? 'ok' : 'bad'}">${permitido ? "permitido" : "negado"}</span></td>
+        <td><button class="secundario borrar-permiso" data-usuario="${usuario}" data-servicio="${servicio}">Quitar</button></td></tr>`);
+    }
+  }
+  document.getElementById("tabla-permisos").innerHTML = filas.join("") || `<tr><td colspan="4" class="muted">Sin excepciones</td></tr>`;
+  document.querySelectorAll(".borrar-permiso").forEach(b => b.onclick = async () => {
+    await api(`/panel/permisos/${encodeURIComponent(b.dataset.usuario)}/${encodeURIComponent(b.dataset.servicio)}`, { method: "DELETE" });
+    cargarPermisos();
+  });
+}
+document.getElementById("refrescar-permisos").onclick = cargarPermisos;
+
+document.getElementById("permiso-guardar").onclick = async () => {
+  const usuario = document.getElementById("permiso-usuario").value.trim();
+  const servicio = document.getElementById("permiso-servicio").value;
+  const permitido = document.getElementById("permiso-valor").value === "true";
+  const err = document.getElementById("permiso-error");
+  err.classList.add("oculto");
+  if (!usuario) { err.textContent = "Indique el usuario"; err.classList.remove("oculto"); return; }
+  try {
+    await api(`/panel/permisos/${encodeURIComponent(usuario)}`, { method: "POST", body: JSON.stringify({ servicio, permitido }) });
+    document.getElementById("permiso-usuario").value = "";
+    cargarPermisos();
+  } catch (e) { err.textContent = e.message; err.classList.remove("oculto"); }
+};
+
+async function cargarSwitches() {
+  const datos = await api("/panel/devices");
+  const sel = document.getElementById("validacion-switch");
+  sel.innerHTML = (datos.devices || []).map(d => `<option value="${d}">${d}</option>`).join("");
+}
+
+async function cargarValidacion() {
+  const dpid = document.getElementById("validacion-switch").value;
+  if (!dpid) return;
+  const datos = await api(`/panel/flows/${encodeURIComponent(dpid)}`);
+  document.getElementById("validacion-resumen").textContent =
+    `${datos.total_reales} flujo(s) real(es) en el switch · ${datos.total_esperados} esperado(s) según policy.yaml`;
+  document.getElementById("flows-reales").textContent = JSON.stringify(datos.reales, null, 1);
+  document.getElementById("flows-esperados").textContent = JSON.stringify(datos.esperados, null, 1);
+}
+document.getElementById("refrescar-validacion").onclick = cargarValidacion;
+
+if (TOKEN) mostrarPanel();
+</script>
+</body>
+</html>

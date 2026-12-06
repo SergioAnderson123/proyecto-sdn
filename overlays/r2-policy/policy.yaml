@@ -121,3 +121,11 @@ rules:
   - {src: professor,     dst: network_management, allow: false}
   - {src: student,       dst: network_management, allow: false}
   - {src: guest,         dst: network_management, allow: false}
+
+# Excepciones puntuales por usuario de LDAP (no por rol): el panel de administracion (policy_mapper.py, solo el
+# grupo superadmin) las crea y las borra en `POST/DELETE /panel/permisos/{usuario}`, persistidas en
+# policy.local.yaml (no en este archivo). Anulan, SOLO para la MAC de la sesion activa de ese usuario, lo que
+# dice `rules` para un servicio puntual; se instalan y se borran junto con su sesion (policy_tables.py:
+# flujos_permiso_usuario, PRIO_PERMISO_USUARIO). Vacio por defecto: sin excepciones.
+# permisos_usuario:
+#   alumno01: {grade_system: true}

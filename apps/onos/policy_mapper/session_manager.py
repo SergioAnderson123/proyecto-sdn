@@ -4,8 +4,8 @@ Gestor de sesiones activas en memoria para la arquitectura SDN Zero Trust.
 Mantiene el anclaje físico (DPID, Puerto) y el ID de flujo en la TCAM de OVS.
 """
 
-from dataclasses import dataclass
-from typing import Dict, Optional
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
 
 
 @dataclass
@@ -20,6 +20,7 @@ class ActiveSession:
     metodo: str = "802.1X"       # "802.1X" (RADIUS) o "Portal" (usuario y contraseña)
     expira: Optional[float] = None   # instante (time.time()) en que vence; None = no vence
     base: Optional["ActiveSession"] = None   # ascenso por el portal: la sesion 802.1X del equipo que esta reemplaza (se restaura al cerrar o vencer)
+    override_flow_ids: List[str] = field(default_factory=list)   # flujos de permisos_usuario (panel de administracion) de esta sesion
 
 
 class SessionManager:

@@ -362,3 +362,43 @@ def test_reenvio_proactivo_tambien_cubre_confianza_y_portal(pol):
     for f in pt.flujos_portal(proactivo, S1):
         if f["priority"] in (pt.PRIO_PORTAL, pt.PRIO_PORTAL_ARP, pt.PRIO_PORTAL_RETORNO):
             assert any(i == {"type": "TABLE", "tableId": 60} for i in f["treatment"]["instructions"])
+
+
+# ------------------------------------------------------------------ permisos_usuario (excepciones del panel de administracion)
+
+def test_sin_permisos_usuario_no_hay_excepciones(pol):
+    assert pt.permisos_usuario(pol, "alumno01@example.org") == {}
+    assert pt.flujos_permiso_usuario(pol, S1, 20, "00:00:00:00:00:21", "alumno01@example.org") == []
+
+
+def test_una_excepcion_que_permite_lleva_la_mac_y_va_sobre_prio_rol():
+    con_excepcion = {**pt.cargar_politica(), "permisos_usuario": {"alumno01@example.org": {"grade_system": True}}}
+    flujos = pt.flujos_permiso_usuario(con_excepcion, S1, 20, "00:00:00:00:00:21", "alumno01@example.org")
+    assert len(flujos) == 1
+    f = flujos[0]
+    assert f["priority"] == pt.PRIO_PERMISO_USUARIO > pt.PRIO_ROL
+    assert f["tableId"] == 20
+    criterios = {c["type"]: c for c in f["selector"]["criteria"]}
+    assert criterios["ETH_SRC"]["mac"] == "00:00:00:00:00:21"
+    assert criterios["VLAN_VID"]["vlanId"] == 20
+    assert (criterios["IPV4_DST"]["ip"], criterios["TCP_DST"]["tcpPort"]) == ("10.0.0.50/32", 8101)
+    assert f["treatment"]["instructions"]                     # permitido: hay salida
+
+
+def test_una_excepcion_que_niega_es_drop_explicito():
+    con_excepcion = {**pt.cargar_politica(), "permisos_usuario": {"alumno01@example.org": {"virtual_library": False}}}
+    f = pt.flujos_permiso_usuario(con_excepcion, S1, 20, "00:00:00:00:00:21", "alumno01@example.org")[0]
+    assert f["treatment"]["instructions"] == []
+
+
+def test_un_servicio_que_no_existe_en_el_catalogo_se_ignora():
+    con_excepcion = {**pt.cargar_politica(), "permisos_usuario": {"alumno01@example.org": {"servicio_fantasma": True}}}
+    assert pt.flujos_permiso_usuario(con_excepcion, S1, 20, "00:00:00:00:00:21", "alumno01@example.org") == []
+
+
+def test_las_excepciones_de_otro_usuario_no_se_mezclan():
+    con_excepcion = {**pt.cargar_politica(), "permisos_usuario": {
+        "alumno01@example.org": {"grade_system": True}, "alumno02@example.org": {"print_server": True}}}
+    assert pt.permisos_usuario(con_excepcion, "alumno01@example.org") == {"grade_system": True}
+    assert pt.permisos_usuario(con_excepcion, "alumno02@example.org") == {"print_server": True}
+    assert pt.permisos_usuario(con_excepcion, "alumno03@example.org") == {}

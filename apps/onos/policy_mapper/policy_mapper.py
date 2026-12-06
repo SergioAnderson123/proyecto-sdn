@@ -7,13 +7,16 @@ Implementa validaciones criptográficas, anti-spoofing y programación de flujos
 import asyncio
 import hmac
 import os
+import secrets
 import time
 from typing import List, Optional
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 import httpx
+import yaml
 from pydantic import BaseModel, Field
 import uvicorn
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 import eventos
 import policy_tables
@@ -21,6 +24,10 @@ import portal_auth
 from session_manager import ActiveSession, session_store
 
 app = FastAPI(title="SDN Zero Trust Policy Mapper")
+
+_PANEL_STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel_static")
+if os.path.isdir(_PANEL_STATIC_DIR):
+    app.mount("/panel/ui", StaticFiles(directory=_PANEL_STATIC_DIR, html=True), name="panel_ui")
 
 # URLs y Credenciales del Controlador ONOS
 ONOS_HOST = os.getenv("ONOS_HOST", "onos_controller")
@@ -66,7 +73,7 @@ async def _expirar_sesiones_portal() -> None:
                     await _restaurar_base(s, "vencida por tiempo")
                     continue
                 session_store.remove_session(s.mac)
-                await eliminar_flujo_onos(s.dpid, s.flow_id)
+                await _borrar_flujos_sesion(s)
                 print(f"\n[PORTAL] Sesión de {s.username} ({s.mac}) vencida; flujo eliminado")
                 eventos.registrar("logout", s.username, s.mac, s.dpid, s.port, "Portal: sesión vencida por tiempo", s.rol)
         except Exception as e:  # el lazo no debe morir por un error puntual
@@ -99,7 +106,7 @@ async def revocar_sesion(r: Revocacion):
     sesion = session_store.remove_session(mac)
     if not sesion:
         return {"status": "sin_sesion"}
-    await eliminar_flujo_onos(sesion.dpid, sesion.flow_id)
+    await _borrar_flujos_sesion(sesion)
     await inyectar_blacklist_temporal(sesion.dpid, sesion.port, sesion.mac, idle_timeout=r.segundos)
     print(f"\n[R5 -> R2] Sesión de {sesion.username} ({mac}) revocada por {r.motivo}; lista negra {r.segundos} s")
     eventos.registrar("revocado", sesion.username, mac, sesion.dpid, sesion.port,
@@ -132,7 +139,7 @@ async def logout_del_agente(r: LogoutAgente, x_agente_token: str = Header(defaul
     if sesion.metodo != "802.1X" and sesion.base is None:
         return {"status": "no_es_802_1x"}   # las sesiones del portal tienen su propio cierre; un ascenso se cierra con el equipo
     session_store.remove_session(mac)
-    await eliminar_flujo_onos(sesion.dpid, sesion.flow_id)
+    await _borrar_flujos_sesion(sesion)
     print(f"\n[<<< LOGOUT] Sesión de {sesion.username} ({mac}) cerrada por el agente; flujo {sesion.flow_id} eliminado de {sesion.dpid}")
     eventos.registrar("logout", sesion.username, mac, sesion.dpid, sesion.port, "Logout avisado por el agente: flujo de sesión eliminado", sesion.rol)
     return {"status": "cerrada", "usuario": sesion.username}
@@ -180,13 +187,14 @@ async def _restaurar_base(ses: ActiveSession, motivo: str) -> None:
     """Termina un ascenso: borra el flujo del rol alto y reinstala el de la sesión 802.1X que reemplazó."""
     base = ses.base
     session_store.remove_session(ses.mac)
-    await eliminar_flujo_onos(ses.dpid, ses.flow_id)
+    await _borrar_flujos_sesion(ses)
     flow_id = await inyectar_flujo_tabla_0(base.dpid, base.port, base.mac, base.vlan)
     if not flow_id:
         print(f"  [ASCENSO ERROR] No se pudo restaurar el rol {base.rol} de {base.mac}; el equipo debe autenticar de nuevo")
         eventos.registrar("logout", ses.username, ses.mac, ses.dpid, ses.port, f"Ascenso {motivo}; no se pudo restaurar {base.rol}", ses.rol)
         return
     base.flow_id = flow_id
+    base.override_flow_ids = await _instalar_permisos_usuario(base.dpid, base.mac, base.vlan, base.username)
     session_store.register_session(base)
     print(f"\n[PORTAL] Ascenso de {ses.username} ({ses.mac}) {motivo}; el equipo vuelve a {base.rol}")
     eventos.registrar("logout", ses.username, ses.mac, ses.dpid, ses.port, f"Portal: sesión {ses.rol} {motivo}; el equipo vuelve a {base.rol}", ses.rol)
@@ -237,16 +245,19 @@ async def portal_login(p: PortalLogin, x_portal_token: str = Header(default=""))
     if base is not None:
         # el flujo del rol base y el nuevo tienen el mismo match (in_port + eth_src, 40001): primero se quita el base
         session_store.remove_session(mac)
-        await eliminar_flujo_onos(base.dpid, base.flow_id)
+        await _borrar_flujos_sesion(base)
     flow_id = await inyectar_flujo_tabla_0(dpid, port, mac, vlan)
     if not flow_id:
         if base is not None:     # no se pudo subir: el equipo conserva su rol base
             base.flow_id = await inyectar_flujo_tabla_0(base.dpid, base.port, base.mac, base.vlan)
+            base.override_flow_ids = await _instalar_permisos_usuario(base.dpid, base.mac, base.vlan, base.username)
             session_store.register_session(base)
         raise HTTPException(status_code=502, detail="No se pudo instalar la sesión en el switch")
     nombre = rol.capitalize()
+    override_flow_ids = await _instalar_permisos_usuario(dpid, mac, vlan, p.usuario)
     session_store.register_session(ActiveSession(username=p.usuario, mac=mac, dpid=dpid, port=port, vlan=vlan,
                                                  rol=nombre, flow_id=flow_id, metodo="Portal", base=base,
+                                                 override_flow_ids=override_flow_ids,
                                                  expira=time.time() + policy_tables.duracion_sesion_portal(POLITICA, rol)))
     if base is not None:
         print(f"  [V] ASCENSO: {p.usuario} sube {base.username} ({base.rol}) a {nombre} en {dpid}:{port} -> tabla {base.vlan} -> {vlan}")
@@ -273,7 +284,7 @@ async def portal_logout(p: PortalLogout, x_portal_token: str = Header(default=""
         await _restaurar_base(ses, "cerrada por el usuario")
         return {"status": "cerrada", "vuelve_a": ses.base.rol}
     session_store.remove_session(mac)
-    await eliminar_flujo_onos(ses.dpid, ses.flow_id)
+    await _borrar_flujos_sesion(ses)
     eventos.registrar("logout", ses.username, mac, ses.dpid, ses.port, "Portal: sesión cerrada por el usuario", ses.rol)
     return {"status": "cerrada"}
 
@@ -632,6 +643,41 @@ async def eliminar_flujo_onos(dpid: str, flow_id: str) -> None:
             print(f"  [TCAM ERROR] Fallo al eliminar flujo {flow_id}: {e}")
 
 
+async def inyectar_flujo(dpid: str, flow_payload: dict) -> Optional[str]:
+    """POST genérico de un flujo ya armado a ONOS (lo usan los permisos por usuario del panel); devuelve su flow_id."""
+    url = f"{ONOS_BASE_URL}/flows/{dpid}"
+    async with httpx.AsyncClient() as client:
+        try:
+            resp = await client.post(url, json=flow_payload, auth=ONOS_AUTH, timeout=2.0)
+            if resp.status_code in [200, 201]:
+                location = resp.headers.get("Location", "")
+                return location.split("/")[-1] if location else "active_flow"
+            print(f"  [TCAM ERROR] Flujo de usuario: ONOS respondió {resp.status_code}: {resp.text}")
+        except Exception as e:
+            print(f"  [TCAM ERROR] Flujo de usuario: {e}")
+    return None
+
+
+async def _instalar_permisos_usuario(dpid: str, mac: str, vlan: int, username: str) -> List[str]:
+    """Instala las excepciones de `permisos_usuario` (policy.yaml, panel de administración) para esta sesión.
+
+    Devuelve sus flow_id (vacío si el usuario no tiene ninguna excepción); se guardan en `ActiveSession.override_flow_ids`
+    para poder borrarlos junto con el flujo principal de la sesión."""
+    flow_ids = []
+    for flujo in policy_tables.flujos_permiso_usuario(POLITICA, dpid, vlan, mac, username):
+        fid = await inyectar_flujo(dpid, flujo)
+        if fid:
+            flow_ids.append(fid)
+    return flow_ids
+
+
+async def _borrar_flujos_sesion(ses: ActiveSession) -> None:
+    """Borra el flujo principal de una sesión y, si tiene, sus excepciones de `permisos_usuario`."""
+    await eliminar_flujo_onos(ses.dpid, ses.flow_id)
+    for fid in ses.override_flow_ids:
+        await eliminar_flujo_onos(ses.dpid, fid)
+
+
 # -----------------------------------------------------------------------------
 # WEBHOOK PRINCIPAL (EAP-TLS - R1 y R2)
 # -----------------------------------------------------------------------------
@@ -740,7 +786,7 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
         if (b.username.lower() == identidad_ldap.lower() and b.mac == mac_fisica
                 and b.dpid == dpid and str(b.port) == str(port)):
             session_store.remove_session(sesion_activa.mac)
-            await eliminar_flujo_onos(sesion_activa.dpid, sesion_activa.flow_id)
+            await _borrar_flujos_sesion(sesion_activa)
             eventos.registrar("logout", sesion_activa.username, mac_fisica, dpid, port,
                               f"El equipo reautenticó por 802.1X: se anula el ascenso a {sesion_activa.rol}", sesion_activa.rol)
             sesion_activa = None
@@ -805,6 +851,7 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
 
     # Inyección de regla en hardware en Tabla 0
     flow_id = await inyectar_flujo_tabla_0(dpid, port, mac_fisica, vlan_final)
+    override_flow_ids = await _instalar_permisos_usuario(dpid, mac_fisica, vlan_final, identidad_ldap)
 
     # Registro en el gestor de sesiones
     session_store.register_session(
@@ -816,6 +863,7 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
             vlan=vlan_final,
             rol=rol_nombre,
             flow_id=flow_id,
+            override_flow_ids=override_flow_ids,
         )
     )
 
@@ -936,6 +984,160 @@ async def mab_request(datos: MabRequest):
         "flow_id": flow_id,
     }
 
+
+
+# -----------------------------------------------------------------------------
+# PANEL DE ADMINISTRACIÓN (solo el rol superadmin: policy.yaml -> roles.superadmin / portal.grupos)
+# -----------------------------------------------------------------------------
+# El panel es la propia SPA estática en /panel/ui (panel_static/): llama a estos endpoints con el token de
+# /panel/login. No reusa PORTAL_TOKEN ni AGENTE_TOKEN (esos son secretos compartidos con un servicio de confianza en
+# el plano de datos); aquí entra una PERSONA con su usuario y contraseña de LDAP, igual que en el portal cautivo.
+PANEL_TOKEN_DURACION_S = int(os.getenv("PANEL_TOKEN_DURACION_S", "3600"))
+_panel_tokens: dict = {}   # token -> {"usuario": str, "expira": float}
+
+
+class PanelLogin(BaseModel):
+    usuario: str
+    clave: str
+
+
+@app.post("/panel/login")
+async def panel_login(p: PanelLogin):
+    """Login del panel de administración: valida contra LDAP y exige que el grupo resuelva al rol `superadmin`."""
+    grupos = await asyncio.to_thread(portal_auth.autenticar_ldap, p.usuario, p.clave)
+    if grupos is None:
+        eventos.registrar("rechazado", p.usuario, detalle="Panel: usuario o contraseña incorrectos")
+        raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
+    rol = portal_auth.rol_de_grupos(POLITICA, grupos)
+    if rol != "superadmin":
+        eventos.registrar("rechazado", p.usuario, detalle="Panel: su grupo LDAP no es superadmin", rol=rol or "")
+        raise HTTPException(status_code=403, detail="Solo el grupo superadmin entra al panel de administración")
+    token = secrets.token_urlsafe(32)
+    _panel_tokens[token] = {"usuario": p.usuario, "expira": time.time() + PANEL_TOKEN_DURACION_S}
+    eventos.registrar("admitido", p.usuario, detalle="Panel: sesión de administración iniciada", rol="superadmin")
+    return {"token": token, "usuario": p.usuario, "expira_en": PANEL_TOKEN_DURACION_S}
+
+
+def _verificar_panel(authorization: str = Header(default="")) -> str:
+    """Dependencia de FastAPI: usuario del token del panel, o 401 si falta, es inválido o venció."""
+    token = authorization[7:] if authorization.lower().startswith("bearer ") else authorization
+    datos = _panel_tokens.get(token)
+    if not datos or datos["expira"] <= time.time():
+        _panel_tokens.pop(token, None)
+        raise HTTPException(status_code=401, detail="Sesión de panel inválida o vencida; inicie sesión de nuevo")
+    return datos["usuario"]
+
+
+@app.post("/panel/logout")
+async def panel_logout(authorization: str = Header(default="")):
+    token = authorization[7:] if authorization.lower().startswith("bearer ") else authorization
+    _panel_tokens.pop(token, None)
+    return {"status": "cerrada"}
+
+
+@app.get("/panel/sessions")
+async def panel_sessions(usuario_panel: str = Depends(_verificar_panel)):
+    return await ver_sesiones()
+
+
+@app.get("/panel/events")
+async def panel_events(limit: int = 50, usuario_panel: str = Depends(_verificar_panel)):
+    return await ver_eventos(limit)
+
+
+@app.get("/panel/permisos")
+async def panel_ver_permisos(usuario_panel: str = Depends(_verificar_panel)):
+    """Todas las excepciones de `permisos_usuario` vigentes y el catálogo de servicios, para llenar el formulario del panel."""
+    return {
+        "permisos_usuario": POLITICA.get("permisos_usuario", {}),
+        "services": sorted(POLITICA.get("services", {}).keys()),
+    }
+
+
+def _ruta_policy_local() -> str:
+    return os.path.splitext(policy_tables.POLICY_PATH)[0] + ".local.yaml"
+
+
+def _leer_policy_local() -> dict:
+    ruta = _ruta_policy_local()
+    if not os.path.isfile(ruta):
+        return {}
+    with open(ruta, encoding="utf8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def _escribir_policy_local(datos: dict) -> None:
+    with open(_ruta_policy_local(), "w", encoding="utf8") as f:
+        yaml.safe_dump(datos, f, allow_unicode=True, sort_keys=False)
+
+
+async def _recargar_politica_y_refrescar_sesion(usuario_destino: str) -> None:
+    """Recarga POLITICA desde disco (policy.yaml + policy.local.yaml) y, si `usuario_destino` tiene una sesión
+    activa ahora mismo, reinstala sus flujos de excepción con el valor nuevo: no hace falta reiniciar el mapper,
+    a diferencia de un cambio de rol en policy.yaml (que sí cambia la forma de la tabla, no solo una excepción)."""
+    global POLITICA
+    POLITICA = policy_tables.cargar_politica()
+    ses = session_store.get_by_username(usuario_destino)
+    if ses is None:
+        return
+    for fid in ses.override_flow_ids:
+        await eliminar_flujo_onos(ses.dpid, fid)
+    ses.override_flow_ids = await _instalar_permisos_usuario(ses.dpid, ses.mac, ses.vlan, usuario_destino)
+
+
+class PermisoUsuario(BaseModel):
+    servicio: str
+    permitido: bool
+
+
+@app.post("/panel/permisos/{usuario_destino}")
+async def panel_set_permiso(usuario_destino: str, p: PermisoUsuario, usuario_panel: str = Depends(_verificar_panel)):
+    """Crea o cambia, para un usuario puntual, una excepción al permiso de su rol sobre un servicio del catálogo.
+
+    Se persiste en policy.local.yaml (sobrevive un reinicio del mapper) y, si el usuario tiene sesión activa, se
+    reinstala de inmediato en el switch (ver `_recargar_politica_y_refrescar_sesion`)."""
+    if p.servicio not in POLITICA.get("services", {}):
+        raise HTTPException(status_code=404, detail="Servicio desconocido")
+    datos = _leer_policy_local()
+    datos.setdefault("permisos_usuario", {}).setdefault(usuario_destino, {})[p.servicio] = p.permitido
+    _escribir_policy_local(datos)
+    await _recargar_politica_y_refrescar_sesion(usuario_destino)
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: {usuario_destino} -> {p.servicio}={p.permitido}", rol="superadmin")
+    return {"status": "ok", "usuario": usuario_destino, "permisos": POLITICA.get("permisos_usuario", {}).get(usuario_destino, {})}
+
+
+@app.delete("/panel/permisos/{usuario_destino}/{servicio}")
+async def panel_borrar_permiso(usuario_destino: str, servicio: str, usuario_panel: str = Depends(_verificar_panel)):
+    """Quita una excepción (el usuario vuelve a lo que diga el permiso genérico de su rol para ese servicio)."""
+    datos = _leer_policy_local()
+    (datos.get("permisos_usuario", {}).get(usuario_destino, {}) or {}).pop(servicio, None)
+    _escribir_policy_local(datos)
+    await _recargar_politica_y_refrescar_sesion(usuario_destino)
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: quita excepción {usuario_destino}/{servicio}", rol="superadmin")
+    return {"status": "ok", "usuario": usuario_destino, "permisos": POLITICA.get("permisos_usuario", {}).get(usuario_destino, {})}
+
+
+@app.get("/panel/devices")
+async def panel_devices(usuario_panel: str = Depends(_verificar_panel)):
+    """Switches disponibles en ONOS, para elegir cuál mirar en la vista de validación visual."""
+    return {"devices": await policy_tables.dispositivos(ONOS_BASE_URL, ONOS_AUTH)}
+
+
+@app.get("/panel/flows/{dpid:path}")
+async def panel_flows(dpid: str, usuario_panel: str = Depends(_verificar_panel)):
+    """Validación visual: los flujos de R2 que ONOS tiene instalados en este switch junto a los que deberían estar
+    según policy.yaml (`policy_tables.flujos_dispositivo`), para que el panel los compare uno a uno en vez de
+    confiar a ciegas en que `policy.yaml` describe lo que de verdad hay en el switch."""
+    async with httpx.AsyncClient() as client:
+        try:
+            r = await client.get(f"{ONOS_BASE_URL}/flows/{dpid}", auth=ONOS_AUTH, timeout=3.0)
+            todos = r.json().get("flows", []) if r.status_code == 200 else []
+        except (httpx.RequestError, ValueError):
+            todos = []
+    reales = [f for f in todos if (f.get("appId") or {}).get("name") == policy_tables.APP_ID]
+    esperados = policy_tables.flujos_dispositivo(POLITICA, dpid)
+    return {"dpid": dpid, "reales": reales, "esperados": esperados,
+            "total_reales": len(reales), "total_esperados": len(esperados)}
 
 
 if __name__ == "__main__":
