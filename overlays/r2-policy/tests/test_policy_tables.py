@@ -68,6 +68,13 @@ def test_switch_de_confianza_total_no_lleva_tablas_de_rol(pol):
     assert f[0]["priority"] == pt.PRIO_CONFIANZA
 
 
+def test_la_confianza_quita_la_vlan_antes_de_normal(pol):
+    # un troncal o un servidor no habla 802.1Q: sin VLAN_POP, NORMAL entrega la trama etiquetada y el destino la descarta
+    f = pt.flujos_confianza(pol, S2)[0]
+    assert f["treatment"]["instructions"] == pt._SALIDA
+    assert {"type": "L2MODIFICATION", "subtype": "VLAN_POP"} in f["treatment"]["instructions"]
+
+
 def test_switch_de_acceso_lleva_puerto_de_confianza_y_las_tablas_de_rol(pol):
     f = pt.flujos_dispositivo(pol, S1)
     confianza = pt.flujos_confianza(pol, S1)

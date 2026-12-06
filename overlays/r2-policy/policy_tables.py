@@ -163,13 +163,14 @@ def flujos_tabla_rol(politica: dict, dpid: str, rol: str, tabla: int) -> List[di
 
 
 def flujos_confianza(politica: dict, dpid: str) -> List[dict]:
+    """Un troncal/servidor no habla 802.1Q: hay que quitar la VLAN antes de NORMAL, igual que en las tablas de rol (_SALIDA),
+    o el destino recibe la trama etiquetada y la descarta en silencio."""
     t = politica["trusted"].get(dpid)
     if not t:
         return []
-    salida = [{"type": "OUTPUT", "port": "NORMAL"}]
     if t == "all":
-        return [_base(dpid, 0, PRIO_CONFIANZA, [], salida)]
-    return [_base(dpid, 0, PRIO_CONFIANZA, [{"type": "IN_PORT", "port": int(p)}], salida) for p in t]
+        return [_base(dpid, 0, PRIO_CONFIANZA, [], _SALIDA)]
+    return [_base(dpid, 0, PRIO_CONFIANZA, [{"type": "IN_PORT", "port": int(p)}], _SALIDA) for p in t]
 
 
 def flujos_dhcp(dpid: str) -> List[dict]:
