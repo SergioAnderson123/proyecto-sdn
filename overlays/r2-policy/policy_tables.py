@@ -21,10 +21,13 @@ Las funciones `flujos_*` son puras (sin red) para poder probarlas; `sincronizar`
 """
 import os
 from collections import Counter
+from datetime import date
 from typing import Dict, List, Optional
 
 import httpx
 import yaml
+
+import excepciones
 
 try:
     from plan_arboles import NOMBRES as _NOMBRES_SWITCHES   # dpid -> nombre corto (core-1, acc-1, borde...); opcional
@@ -36,7 +39,6 @@ POLICY_PATH = os.getenv(
 )
 APP_ID = "org.campus.r2"
 PRIO_ROL = 30000        # reglas permitidas dentro de una tabla de rol
-PRIO_PERMISO_USUARIO = 30500   # excepciones de `permisos_usuario`: sobre PRIO_ROL, para que ganen solo para esa MAC
 PRIO_CONFIANZA = 40001  # sobre el ARP/EAPOL->controlador de R1 (40000)
 PRIO_PORTAL_ARP = 40002      # ARP de quien no tiene sesión: R1 lo manda solo al controlador (40000) y sin resolver no hay TCP hacia el portal
 PRIO_PORTAL_RETORNO = 40002  # reescritura de la respuesta del portal: sobre el flujo de confianza de la troncal (40001)
@@ -69,6 +71,11 @@ def cargar_politica(ruta: Optional[str] = None) -> dict:
             _fusionar(p, yaml.safe_load(f) or {})
     for clave in ("roles", "services", "trusted", "rules"):
         p.setdefault(clave, {} if clave != "rules" else [])
+    # Excepciones por cuenta (excepciones.py): su propio archivo junto a policy.yaml. Si no existe, no hay excepciones y la política
+    # queda igual que antes. Si existe y está mal, se rechaza ENTERA (ExcepcionesInvalidas): nunca una política a medias.
+    datos = excepciones.leer(excepciones.ruta_excepciones(ruta))
+    if datos is not None:
+        p["excepciones"] = excepciones.validar(p, datos, date.today())
     return p
 
 
@@ -128,13 +135,6 @@ def servicios_permitidos(politica: dict, rol_matriz: str) -> Dict[str, bool]:
         if r["src"] == rol_matriz:
             res[r["dst"]] = bool(r["allow"])
     return res
-
-
-def permisos_usuario(politica: dict, username: str) -> Dict[str, bool]:
-    """{servicio: permitido} con las excepciones de `permisos_usuario` (policy.yaml/policy.local.yaml) para este
-    usuario de LDAP; vacío si no tiene ninguna. Es el panel de administración el que las escribe (policy_mapper.py,
-    `POST /panel/permisos/{usuario}`), persistidas en policy.local.yaml."""
-    return dict((politica.get("permisos_usuario") or {}).get(username, {}) or {})
 
 
 def _base(dpid: str, tabla: int, prioridad: int, criterios: list, instrucciones: list) -> dict:
@@ -203,31 +203,6 @@ def flujos_tabla_rol(politica: dict, dpid: str, rol: str, tabla: int) -> List[di
     return flujos
 
 
-def flujos_permiso_usuario(politica: dict, dpid: str, tabla: int, mac: str, username: str) -> List[dict]:
-    """Flujos de excepción para un usuario con `permisos_usuario` en policy.yaml: anulan, solo para su MAC, lo que
-    dice la tabla de su rol para un servicio puntual (permitir uno que el rol niega, o negar uno que el rol permite).
-
-    Van en la MISMA tabla del rol (coincide con la VLAN de la sesión), a mayor prioridad que las reglas genéricas del
-    rol (PRIO_PERMISO_USUARIO > PRIO_ROL) para ganarles solo a esa MAC. A diferencia del resto de la tabla, que es
-    permanente, estos no son parte de `flujos_dispositivo`: el Policy Mapper los instala y los borra junto con la
-    sesión de ese usuario (misma MAC con otro usuario no hereda la excepción de nadie)."""
-    permisos = permisos_usuario(politica, username)
-    if not permisos:
-        return []
-    vlan = {"type": "VLAN_VID", "vlanId": tabla}
-    flujos = []
-    for nombre, permitido in sorted(permisos.items()):
-        srv = politica["services"].get(nombre)
-        if not srv:
-            continue
-        criterios = [
-            vlan, {"type": "ETH_SRC", "mac": mac.lower()}, {"type": "ETH_TYPE", "ethType": "0x0800"},
-            {"type": "IP_PROTO", "protocol": 6},
-            {"type": "IPV4_DST", "ip": f"{srv['ip']}/32"}, {"type": "TCP_DST", "tcpPort": int(srv["tcp"])},
-        ]
-        instrucciones = _salida(politica, dpid) if permitido else []   # sin instrucciones = DROP explícito
-        flujos.append(_base(dpid, tabla, PRIO_PERMISO_USUARIO, criterios, instrucciones))
-    return flujos
 
 
 def flujos_confianza(politica: dict, dpid: str) -> List[dict]:

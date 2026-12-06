@@ -101,15 +101,16 @@
     <section id="tab-permisos" class="oculto">
       <div class="card">
         <h2>Nueva excepción</h2>
-        <p class="muted" style="font-size:13px;margin-top:-6px">Permite o niega, solo para un usuario puntual, un
-          servicio que su rol trata distinto (anula la regla genérica de su rol mientras tenga sesión).</p>
+        <p class="muted" style="font-size:13px;margin-top:-6px" id="permiso-roles-admitidos">Abre, solo a una
+          cuenta puntual (nunca la identidad de un equipo), uno o varios servicios que su rol no tiene.</p>
         <div class="fila">
-          <div><label>Usuario (LDAP)</label><input id="permiso-usuario" placeholder="p. ej. alumno01"></div>
-          <div><label>Servicio</label><select id="permiso-servicio"></select></div>
-          <div><label>Permitido</label>
-            <select id="permiso-valor"><option value="true">Sí (permitir)</option><option value="false">No (negar)</option></select>
-          </div>
+          <div><label>Usuario (LDAP)</label><input id="permiso-usuario" placeholder="p. ej. profesor02"></div>
+          <div><label>Servicios (hasta 3)</label><select id="permiso-servicios" multiple size="4"></select></div>
+          <div><label>Vence (opcional)</label><input id="permiso-hasta" type="date"></div>
           <div style="flex:0"><button id="permiso-guardar">Guardar</button></div>
+        </div>
+        <div class="fila" style="margin-top:8px">
+          <div><label>Motivo (obligatorio)</label><input id="permiso-motivo" placeholder="p. ej. Coordinación de matrícula"></div>
         </div>
         <div id="permiso-error" class="error oculto"></div>
       </div>
@@ -118,7 +119,7 @@
         <button class="secundario" id="refrescar-permisos">Actualizar</button>
         <div style="height:10px"></div>
         <table>
-          <thead><tr><th>Usuario</th><th>Servicio</th><th>Permitido</th><th></th></tr></thead>
+          <thead><tr><th>Usuario</th><th>Servicios</th><th>Motivo</th><th>Vence</th><th></th></tr></thead>
           <tbody id="tabla-permisos"></tbody>
         </table>
       </div>
@@ -210,7 +211,7 @@ async function cargarSesiones() {
   const filas = Object.entries(datos.sessions || {}).map(([mac, s]) => `
     <tr><td>${s.username}</td><td>${mac}</td><td>${s.rol}</td><td>${s.dpid}:${s.port}</td>
         <td>${s.metodo}${s.base ? " (ascenso de " + s.base + ")" : ""}</td>
-        <td>${(s.override_flow_ids || []).length || 0}</td></tr>`).join("");
+        <td>${(s.excepcion_flow_ids || []).length || 0}</td></tr>`).join("");
   document.getElementById("tabla-sesiones").innerHTML = filas || `<tr><td colspan="6" class="muted">Sin sesiones activas</td></tr>`;
 }
 document.getElementById("refrescar-sesiones").onclick = cargarSesiones;
@@ -226,24 +227,23 @@ async function cargarEventos() {
 document.getElementById("refrescar-eventos").onclick = cargarEventos;
 
 async function cargarPermisosServicios() {
-  const datos = await api("/panel/permisos");
-  const sel = document.getElementById("permiso-servicio");
-  sel.innerHTML = (datos.services || []).map(s => `<option value="${s}">${s}</option>`).join("");
+  const datos = await api("/panel/excepciones");
+  const sel = document.getElementById("permiso-servicios");
+  sel.innerHTML = (datos.services || []).filter(s => !(datos.no_excepcionables || []).includes(s))
+    .map(s => `<option value="${s}">${s}</option>`).join("");
+  document.getElementById("permiso-roles-admitidos").textContent =
+    `Abre, solo a una cuenta de los roles ${(datos.roles || []).join(", ")} (nunca la identidad de un equipo), hasta 3 servicios que su rol no tiene.`;
 }
 
 async function cargarPermisos() {
-  const datos = await api("/panel/permisos");
-  const filas = [];
-  for (const [usuario, permisos] of Object.entries(datos.permisos_usuario || {})) {
-    for (const [servicio, permitido] of Object.entries(permisos || {})) {
-      filas.push(`<tr><td>${usuario}</td><td>${servicio}</td>
-        <td><span class="pill ${permitido ? 'ok' : 'bad'}">${permitido ? "permitido" : "negado"}</span></td>
-        <td><button class="secundario borrar-permiso" data-usuario="${usuario}" data-servicio="${servicio}">Quitar</button></td></tr>`);
-    }
-  }
-  document.getElementById("tabla-permisos").innerHTML = filas.join("") || `<tr><td colspan="4" class="muted">Sin excepciones</td></tr>`;
+  const datos = await api("/panel/excepciones");
+  const filas = (datos.lista || []).map(e => `
+    <tr><td>${e.usuario}</td><td>${e.servicios.join(", ")}</td><td>${e.motivo}</td>
+        <td>${e.hasta || '<span class="muted">no vence</span>'}</td>
+        <td><button class="secundario borrar-permiso" data-usuario="${e.usuario}">Quitar</button></td></tr>`);
+  document.getElementById("tabla-permisos").innerHTML = filas.join("") || `<tr><td colspan="5" class="muted">Sin excepciones</td></tr>`;
   document.querySelectorAll(".borrar-permiso").forEach(b => b.onclick = async () => {
-    await api(`/panel/permisos/${encodeURIComponent(b.dataset.usuario)}/${encodeURIComponent(b.dataset.servicio)}`, { method: "DELETE" });
+    await api(`/panel/excepciones/${encodeURIComponent(b.dataset.usuario)}`, { method: "DELETE" });
     cargarPermisos();
   });
 }
@@ -251,14 +251,19 @@ document.getElementById("refrescar-permisos").onclick = cargarPermisos;
 
 document.getElementById("permiso-guardar").onclick = async () => {
   const usuario = document.getElementById("permiso-usuario").value.trim();
-  const servicio = document.getElementById("permiso-servicio").value;
-  const permitido = document.getElementById("permiso-valor").value === "true";
+  const servicios = Array.from(document.getElementById("permiso-servicios").selectedOptions).map(o => o.value);
+  const motivo = document.getElementById("permiso-motivo").value.trim();
+  const hasta = document.getElementById("permiso-hasta").value || null;
   const err = document.getElementById("permiso-error");
   err.classList.add("oculto");
   if (!usuario) { err.textContent = "Indique el usuario"; err.classList.remove("oculto"); return; }
+  if (!servicios.length) { err.textContent = "Elija al menos un servicio"; err.classList.remove("oculto"); return; }
+  if (!motivo) { err.textContent = "El motivo es obligatorio"; err.classList.remove("oculto"); return; }
   try {
-    await api(`/panel/permisos/${encodeURIComponent(usuario)}`, { method: "POST", body: JSON.stringify({ servicio, permitido }) });
+    await api(`/panel/excepciones/${encodeURIComponent(usuario)}`, { method: "POST", body: JSON.stringify({ servicios, motivo, hasta }) });
     document.getElementById("permiso-usuario").value = "";
+    document.getElementById("permiso-motivo").value = "";
+    document.getElementById("permiso-hasta").value = "";
     cargarPermisos();
   } catch (e) { err.textContent = e.message; err.classList.remove("oculto"); }
 };

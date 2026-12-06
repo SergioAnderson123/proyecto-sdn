@@ -107,23 +107,12 @@ def test_los_flujos_con_pop_vlan_exigen_el_vlan_vid_de_su_rol(pol):
             if x["priority"] == pt.PRIO_ROL:
                 assert {"type": "VLAN_VID", "vlanId": tabla} in x["selector"]["criteria"]
 
-def test_administrador_alcanza_todos_los_servicios_del_catalogo(pol):
+def test_administrador_alcanza_todos_los_servicios_del_catalogo_menos_el_panel(pol):
+    # admin_panel es SOLO del superadmin (su propia matriz): soporte (matriz administrator) ya no lo alcanza.
     d = destinos(pt.flujos_tabla_rol(pol, S1, "soporte", 40))
-    assert d == {(s["ip"], int(s["tcp"])) for s in pol["services"].values()}
-    assert len(pt.flujos_tabla_rol(pol, S1, "soporte", 40)) == len(pol["services"]) + 3   # + ARP + portal + DROP
-
-
-def test_superadmin_tiene_su_propia_tabla_pero_el_mismo_alcance_que_soporte(pol):
-    # Rol de red distinto de soporte (otra VLAN/tabla: 45, no 40) pero misma matriz -> mismo alcance de servicios.
-    assert pol["roles"]["superadmin"]["tabla"] == 45
-    assert pol["roles"]["superadmin"]["matriz"] == pol["roles"]["soporte"]["matriz"]
-    d = destinos(pt.flujos_tabla_rol(pol, S1, "superadmin", 45))
-    assert d == {(s["ip"], int(s["tcp"])) for s in pol["services"].values()}
-
-
-def test_superadmin_entra_directo_por_el_portal_sin_equipo_802_1x(pol):
-    assert "superadmin" in pt.roles_login_directo(pol)
-    assert pol["portal"]["grupos"]["superadmin"] == "superadmin"
+    esperado = {(s["ip"], int(s["tcp"])) for nombre, s in pol["services"].items() if nombre != "admin_panel"}
+    assert d == esperado
+    assert len(pt.flujos_tabla_rol(pol, S1, "soporte", 40)) == len(esperado) + 3   # + ARP + portal + DROP
 
 
 def test_solo_los_flujos_de_sesion_se_consideran_huerfanos():
@@ -364,41 +353,86 @@ def test_reenvio_proactivo_tambien_cubre_confianza_y_portal(pol):
             assert any(i == {"type": "TABLE", "tableId": 60} for i in f["treatment"]["instructions"])
 
 
-# ------------------------------------------------------------------ permisos_usuario (excepciones del panel de administracion)
+# ------------------------------------------------------------------ excepciones.yaml (portado de topologia14-deploy, ver excepciones.py)
 
-def test_sin_permisos_usuario_no_hay_excepciones(pol):
-    assert pt.permisos_usuario(pol, "alumno01@example.org") == {}
-    assert pt.flujos_permiso_usuario(pol, S1, 20, "00:00:00:00:00:21", "alumno01@example.org") == []
-
-
-def test_una_excepcion_que_permite_lleva_la_mac_y_va_sobre_prio_rol():
-    con_excepcion = {**pt.cargar_politica(), "permisos_usuario": {"alumno01@example.org": {"grade_system": True}}}
-    flujos = pt.flujos_permiso_usuario(con_excepcion, S1, 20, "00:00:00:00:00:21", "alumno01@example.org")
-    assert len(flujos) == 1
-    f = flujos[0]
-    assert f["priority"] == pt.PRIO_PERMISO_USUARIO > pt.PRIO_ROL
-    assert f["tableId"] == 20
-    criterios = {c["type"]: c for c in f["selector"]["criteria"]}
-    assert criterios["ETH_SRC"]["mac"] == "00:00:00:00:00:21"
-    assert criterios["VLAN_VID"]["vlanId"] == 20
-    assert (criterios["IPV4_DST"]["ip"], criterios["TCP_DST"]["tcpPort"]) == ("10.0.0.50/32", 8101)
-    assert f["treatment"]["instructions"]                     # permitido: hay salida
+def test_sin_excepciones_yaml_no_hay_excepciones(pol):
+    assert "excepciones" not in pol         # policy.yaml de este repo no tiene excepciones.yaml junto a si
 
 
-def test_una_excepcion_que_niega_es_drop_explicito():
-    con_excepcion = {**pt.cargar_politica(), "permisos_usuario": {"alumno01@example.org": {"virtual_library": False}}}
-    f = pt.flujos_permiso_usuario(con_excepcion, S1, 20, "00:00:00:00:00:21", "alumno01@example.org")[0]
-    assert f["treatment"]["instructions"] == []
+def test_cargar_politica_fusiona_excepciones_yaml(tmp_path):
+    base = tmp_path / "policy.yaml"
+    base.write_text(
+        'roles: {docente: {matriz: professor, tabla: 10}}\n'
+        'services: {grade_system: {ip: 10.0.0.50, tcp: 8101}}\n'
+        'rules: [{src: professor, dst: grade_system, allow: false}]\n'
+    )
+    (tmp_path / "excepciones.yaml").write_text(
+        'roles: [docente]\n'
+        'no_excepcionables: []\n'
+        'lista:\n'
+        '  - {usuario: profesor02, servicios: [grade_system], motivo: "Coordinacion"}\n'
+    )
+    p = pt.cargar_politica(str(base))
+    assert p["excepciones"]["roles"] == ["docente"]
+    assert p["excepciones"]["lista"] == [{"usuario": "profesor02", "servicios": ["grade_system"], "hasta": None, "motivo": "Coordinacion"}]
 
 
-def test_un_servicio_que_no_existe_en_el_catalogo_se_ignora():
-    con_excepcion = {**pt.cargar_politica(), "permisos_usuario": {"alumno01@example.org": {"servicio_fantasma": True}}}
-    assert pt.flujos_permiso_usuario(con_excepcion, S1, 20, "00:00:00:00:00:21", "alumno01@example.org") == []
+def test_cargar_politica_rechaza_un_excepciones_yaml_invalido(tmp_path):
+    base = tmp_path / "policy.yaml"
+    base.write_text('roles: {docente: {matriz: professor, tabla: 10}}\nservices: {}\nrules: []\n')
+    (tmp_path / "excepciones.yaml").write_text('roles: [rol_que_no_existe]\n')
+    with pytest.raises(pt.excepciones.ExcepcionesInvalidas):
+        pt.cargar_politica(str(base))
 
 
-def test_las_excepciones_de_otro_usuario_no_se_mezclan():
-    con_excepcion = {**pt.cargar_politica(), "permisos_usuario": {
-        "alumno01@example.org": {"grade_system": True}, "alumno02@example.org": {"print_server": True}}}
-    assert pt.permisos_usuario(con_excepcion, "alumno01@example.org") == {"grade_system": True}
-    assert pt.permisos_usuario(con_excepcion, "alumno02@example.org") == {"print_server": True}
-    assert pt.permisos_usuario(con_excepcion, "alumno03@example.org") == {}
+# ------------------------------------------------------------------ rol superadmin (matriz propia, panel; ver policy.yaml)
+
+def test_el_superadmin_tiene_su_propia_tabla_y_su_propia_matriz(pol):
+    info = pol["roles"]["superadmin"]
+    assert info == {"matriz": "superadmin", "tabla": 45}
+    assert info["matriz"] not in {d["matriz"] for r, d in pol["roles"].items() if r != "superadmin"}
+
+
+def test_solo_el_superadmin_llega_al_panel(pol):
+    assert pol["services"]["admin_panel"]["tcp"] == 8480
+    for rol, datos in pol["roles"].items():
+        permitido = pt.servicios_permitidos(pol, datos["matriz"]).get("admin_panel", False)
+        assert permitido == (rol == "superadmin"), rol
+
+
+def test_el_superadmin_conserva_todo_lo_del_administrador(pol):
+    admin = {s for s, ok in pt.servicios_permitidos(pol, "administrator").items() if ok}
+    super_ = {s for s, ok in pt.servicios_permitidos(pol, "superadmin").items() if ok}
+    assert admin and admin <= super_ and super_ - admin == {"admin_panel"}
+
+
+def test_el_administrador_de_soporte_no_hereda_el_panel(pol):
+    assert not pt.servicios_permitidos(pol, "administrator").get("admin_panel")
+
+
+def test_la_tabla_45_tiene_el_panel_y_la_40_no(pol):
+    def puertos(rol, tabla):
+        return {c["tcpPort"] for f in pt.flujos_tabla_rol(pol, S1, rol, tabla) if f["priority"] == pt.PRIO_ROL
+                for c in f["selector"]["criteria"] if c["type"] == "TCP_DST"}
+    assert 8480 in puertos("superadmin", 45) and 8480 not in puertos("soporte", 40)
+
+
+def test_el_switch_de_acceso_instala_la_tabla_45_con_los_demas_roles(pol):
+    tablas = {f["tableId"] for f in pt.flujos_dispositivo(pol, S1)}
+    assert {10, 20, 40, 45, 50, 99} <= tablas
+
+
+def test_el_superadmin_no_entra_directo_por_el_portal(pol):
+    assert "superadmin" not in (pol.get("portal") or {}).get("grupos", {})
+    directos = pt.roles_login_directo(pol)
+    assert directos is None or "superadmin" not in directos
+
+
+def test_el_panel_tiene_su_propia_tabla_de_grupos_separada_del_portal(pol):
+    """El superadmin no esta en `portal.grupos` (no usa el portal), pero debe poder resolver a rol via `panel.grupos`:
+    sin esta tabla propia, portal_auth.rol_de_panel nunca devolveria "superadmin" y nadie entraria al panel."""
+    import portal_auth as pa
+    assert pol["panel"]["grupos"] == {"superadmin": "superadmin"}
+    assert pa.rol_de_panel(pol, ["superadmin"]) == "superadmin"
+    assert pa.rol_de_panel(pol, ["profesor"]) is None       # el grupo de portal no cuela en el panel
+    assert pa.rol_de_grupos(pol, ["superadmin"]) is None     # ni al reves: el panel no cuela en el portal

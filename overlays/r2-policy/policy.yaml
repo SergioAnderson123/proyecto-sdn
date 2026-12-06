@@ -8,11 +8,13 @@ roles:
   alumno:  {matriz: student,   tabla: 20}
   soporte: {matriz: administrator, tabla: 40}   # soporte TI (grupo LDAP soporteTI); la tabla 30 queda reservada a IoT/MAB
   invitado: {matriz: guest, tabla: 50}          # invitados y equipos sin 802.1X: entran por el portal cautivo con usuario y contraseña
-  # Superadmin (grupo LDAP superadmin): administra el sistema (panel de administracion), no es un rol de red
-  # distinto de soporte -> reusa la matriz `administrator` (mismo acceso de red a los servicios del catalogo),
-  # pero con su propia tabla/VLAN para no mezclar sesiones ni poder distinguirlo si mas adelante necesita algo
-  # propio. Entra directo por el portal (`portal.login_directo`), no por 802.1X: no esta atado a un equipo de aula.
-  superadmin: {matriz: administrator, tabla: 45}
+  # superadmin: UN equipo dedicado (grupo LDAP `superadmin`, 802.1X, NO entra por el portal) que administra el panel de la red y
+  # da de alta y de baja las excepciones por cuenta (decision adoptada de la rama topologia14-deploy, docs/DISENO_EXCEPCIONES_POR_SESION.md 4.7).
+  # Matriz PROPIA (no se comparte la de `administrator`): si se reusara la de soporte, cualquier cambio futuro a los permisos de
+  # soporte afectaria tambien al superadmin sin querer, y soporte heredaria el panel sin haberlo decidido (ver `rules`: el superadmin
+  # conserva por separado todo lo que tiene soporte, pero el panel SOLO lo tiene el). Tabla/VLAN 45 (menor que TABLA_PROACTIVA=60,
+  # distinta de 30 -IoT/MAB- y de 99 -cuarentena-).
+  superadmin: {matriz: superadmin, tabla: 45}
 
 # Ascenso por el portal cautivo: un equipo autenticado por 802.1X con el rol {base} puede subir al rol {destino} cuando una persona
 # entra en el portal con SU usuario y contraseña de LDAP (grupo con ese rol), desde el mismo equipo (misma MAC) y en la ubicación que
@@ -46,13 +48,22 @@ portal:
   # grupo LDAP -> rol. Red cableada: solo los INVITADOS entran al portal desde un equipo sin sesion. Alumnos y administradores entran por
   # 802.1X con el certificado de un equipo registrado de la universidad (alumno y soporteTI NO estan aqui: una laptop personal usa la red
   # inalambrica, no el cable). El profesor figura solo para el ascenso: sube un equipo registrado, nunca entra directo.
-  grupos: {profesor: docente, invitado: invitado, superadmin: superadmin}
+  grupos: {profesor: docente, invitado: invitado}
   # Roles que pueden iniciar sesion DIRECTAMENTE desde un equipo sin sesion. El resto (docente) solo entra subiendo un equipo que ya esta
   # autenticado por 802.1X (seccion `ascenso`): asi un profesor siempre queda atado a un equipo con certificado. Sin esta clave, todos.
-  login_directo: [invitado, superadmin]
+  # El superadmin NO esta aqui ni en `grupos`: no usa el portal en absoluto, entra por 802.1X como un equipo mas (ver `roles.superadmin`).
+  login_directo: [invitado]
   # Duración máxima de una sesión del portal (s), por rol; al vencer se borra el flujo y hay que volver a entrar.
   # Las de 802.1X no vencen: terminan cuando el agente del host avisa del cierre (POST /sessions/logout).
   duracion_s: {invitado: 1800, default: 28800}
+
+# Login del panel de administracion (POST /panel/login): tabla grupo LDAP -> rol SEPARADA de `portal.grupos`. El
+# superadmin no esta en `portal.grupos` (no usa el portal cautivo), pero el mismo grupo/equipo LDAP `superadmin`
+# es, por diseno, el unico que entra al panel con usuario y clave (ver el comentario del equipo superadmin en
+# estructura.ldif). Sin esta tabla propia, portal_auth.rol_de_panel nunca resolveria "superadmin" y nadie podria
+# entrar al panel.
+panel:
+  grupos: {superadmin: superadmin}
 
 # Catálogo de recursos: IP y puerto TCP de cada servicio (topología topo_baseR2.py: h4 = servicios de alumnos, h5 = de profesores).
 # Los servicios sin entrada aquí no se instalan (p. ej. `internet` todavía no tiene host).
@@ -65,6 +76,7 @@ services:
   research_database:  {ip: 10.0.0.50, tcp: 8103}
   print_server:       {ip: 10.0.0.50, tcp: 8104}
   network_management: {ip: 10.0.0.50, tcp: 8105}
+  admin_panel:        {ip: 10.0.0.50, tcp: 8480}   # panel de administracion de la red (apps/onos/policy_mapper, /panel/*): solo el rol superadmin llega a este puerto
 
 # Switches/puertos de confianza (servidores y troncales): no pasan por las tablas de rol.
 # `all` = todos los puertos. En s1 el puerto 4 es el enlace hacia s2 (tráfico de regreso de los servidores).
@@ -122,10 +134,29 @@ rules:
   - {src: student,       dst: network_management, allow: false}
   - {src: guest,         dst: network_management, allow: false}
 
-# Excepciones puntuales por usuario de LDAP (no por rol): el panel de administracion (policy_mapper.py, solo el
-# grupo superadmin) las crea y las borra en `POST/DELETE /panel/permisos/{usuario}`, persistidas en
-# policy.local.yaml (no en este archivo). Anulan, SOLO para la MAC de la sesion activa de ese usuario, lo que
-# dice `rules` para un servicio puntual; se instalan y se borran junto con su sesion (policy_tables.py:
-# flujos_permiso_usuario, PRIO_PERMISO_USUARIO). Vacio por defecto: sin excepciones.
-# permisos_usuario:
-#   alumno01: {grade_system: true}
+  # Panel de administracion de la red: SOLO el superadmin (ni siquiera el administrador de soporte)
+  - {src: superadmin,    dst: admin_panel, allow: true}
+  - {src: administrator, dst: admin_panel, allow: false}
+  - {src: professor,     dst: admin_panel, allow: false}
+  - {src: student,       dst: admin_panel, allow: false}
+  - {src: guest,         dst: admin_panel, allow: false}
+
+  # El superadmin conserva lo del administrador (ademas del panel, que no comparte con nadie mas): como su matriz
+  # es propia, se repite cada servicio en vez de heredarlo de `administrator`, asi un cambio futuro a lo que puede
+  # soporte no cambia sin querer lo que puede superadmin (y viceversa).
+  - {src: superadmin,    dst: grade_system, allow: true}
+  - {src: superadmin,    dst: virtual_library, allow: true}
+  - {src: superadmin,    dst: learning_platform, allow: true}
+  - {src: superadmin,    dst: student_records, allow: true}
+  - {src: superadmin,    dst: university_portal, allow: true}
+  - {src: superadmin,    dst: internet, allow: true}
+  - {src: superadmin,    dst: print_server, allow: true}
+  - {src: superadmin,    dst: research_database, allow: true}
+  - {src: superadmin,    dst: network_management, allow: true}
+
+# Excepciones puntuales por cuenta de LDAP (overlays/r2-policy/excepciones.py, portado y validado de la rama
+# topologia14-deploy): abren, SOLO a una cuenta puntual y mientras tenga sesion, uno o varios servicios que su rol
+# no tiene (nunca al reves: no sirven para quitarle a una cuenta lo que su rol ya permite). Restringidas por
+# diseno a cuentas de PERSONA (roles: [docente] por defecto), nunca a la identidad de un equipo (un alumno* es un
+# equipo de aula, no una persona). Viven en excepciones.yaml, junto a este archivo (no se versiona); el panel de
+# administracion (POST/DELETE /panel/excepciones/{usuario}) lo escribe. Sin ese archivo, no hay excepciones.

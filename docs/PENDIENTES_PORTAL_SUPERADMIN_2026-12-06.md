@@ -124,8 +124,8 @@ resolver el pendiente del control in-band (v4) para el tráfico del portal.
 | Punto | Estado |
 |---|---|
 | 1. Terminar portal cautivo | Backend ~90% hecho y testeado; frontend existe pero no desplegado en `infra/`, nunca corrido contra VMs reales |
-| 2. Rol superadmin | **Hecho** (ver addendum más abajo): LDAP, `policy.yaml`, login directo por el portal |
-| 3. Panel admin + permisos por usuario | **Hecho** (ver addendum): panel web real, login restringido al grupo superadmin, excepciones por usuario puntual |
+| 2. Rol superadmin | **Hecho** (ver addendum 2): matriz propia, entra por 802.1X con equipo dedicado (no por el portal) |
+| 3. Panel admin + permisos por usuario | **Hecho** (ver addendum 2): panel web real, login restringido al grupo superadmin (`panel.grupos`), excepciones por cuenta (`excepciones.py`) |
 | 4. Probar todo eso | 2 y 3 ya tienen tests (ver addendum); falta probar 1 y 6 contra las VM reales |
 | 5. Validación visual contra flows reales | **Hecho** (ver addendum): el panel compara flows reales de ONOS contra los esperados de `policy.yaml` |
 | 6. Portal + ascenso alumno→profesor | Lo más completo y testeado de los seis; falta desplegarlo en infra real |
@@ -142,79 +142,123 @@ El `README.md` raíz del repo describe una estructura vieja (`R1/R2/R5` con `por
 actualizarlo o al menos tenerlo presente. **Actualizado** (ver commits de esta misma noche): la sección
 `## Estructura` ya refleja `infra/apps/overlays/tests/docs`.
 
-## Addendum (misma noche, después de este documento): rol superadmin, panel y permisos por usuario
+## Addendum (misma noche, después de este documento): primera versión de superadmin/panel/permisos
 
-Puntos 2, 3 y 5 de la lista de Daniel ya están implementados. Se documenta qué se hizo y por qué, para que
-quien siga no tenga que releer el diff completo.
+La primera pasada de los puntos 2, 3 y 5 (resumida más abajo bajo "versión v1, reemplazada") reusaba la matriz
+de `administrator` para el superadmin, entraba por el portal y guardaba los permisos puntuales como
+`permisos_usuario: {usuario: {servicio: true|false}}`. **Ese diseño se reemplazó por completo** (ver el
+siguiente addendum) tras la revisión del equipo: no se llegó a desplegar ni a dar por bueno, así que no hay
+nada de la v1 corriendo en vivo que haya que migrar.
 
-### Punto 2: rol `superadmin`
-- `overlays/r1-ldap/ldif/custom/estructura.ldif`: usuario `superadmin01` (cuenta personal, sin MAC/switch/
-  puerto, igual que `profesor01`/`02`: administra el sistema, no un equipo de aula) y grupo `superadmin`.
-- `overlays/r2-policy/policy.yaml`: `roles.superadmin = {matriz: administrator, tabla: 45}`. **Decisión:**
-  reusar la matriz `administrator` (el mismo acceso de red que `soporte`) en vez de crear reglas `rules:`
-  nuevas, porque Daniel no pidió un alcance de red distinto para el superadmin — lo que necesita es *otro*
-  panel de control (el de administración), no otra matriz de permisos de red. Tabla/VLAN propia (45, no 40)
-  para no mezclar sus sesiones con las de soporte y poder distinguirlo si más adelante sí necesita algo propio.
-  `portal.grupos.superadmin = superadmin` y se agregó a `portal.login_directo`: entra directo por el portal
-  (no está atado a un equipo con 802.1X, como profesor sí lo está).
-- `overlays/prioridades.yaml`: `r2.tablas.superadmin = 45` (si no, `test_prioridades.py` falla: es el mapa
-  único que debe coincidir con `policy.yaml`).
+## Addendum 2 (6/12/2026): se adopta el diseño de `topologia14-deploy`, no el de la v1
 
-### Punto 3: panel de administración + permisos por usuario
-**Decisión de diseño (la parte no obvia):** el modelo de `policy.yaml` es puramente por **rol** — la tabla de
-cada rol se genera entera a partir de `rules:` y es igual para todos los usuarios de ese rol. Para permitir una
-excepción a UN usuario puntual sin rehacer ese modelo, se agregó una capa aparte, `permisos_usuario`, en vez de
-tocar `rules:`/`flujos_tabla_rol`:
+Daniel avisó por WhatsApp que esta rama (`redesign/arch-v2`) se había quedado atrás de `topologia14-deploy` en
+varios puntos (LLDP, el propio superadmin/panel, apps ONOS de DHCP/meters/ARP, los playbooks de despliegue, el
+tamaño del mapper y su cobertura de tests). Gabriel decidió **seguir en `redesign/arch-v2`** (es la rama con el
+estado real del VNRT) pero portar a ella lo útil y ya validado de `topologia14-deploy`. Se revisó a fondo esa
+rama y se encontraron 3 contradicciones directas con la v1 de este mismo documento; Gabriel resolvió las tres:
+adoptar la matriz/acceso del superadmin de `topologia14-deploy`, reemplazar `permisos_usuario` por su
+`excepciones.py` (más maduro: límites, expiración, roles elegibles), y mantener el login del panel con LDAP +
+token tal como estaba (no el panel sin login de `topologia14-deploy`).
 
-- `overlays/r2-policy/policy.yaml` (o `policy.local.yaml`, el panel escribe ahí): sección opcional
-  `permisos_usuario: {usuario_ldap: {servicio: true|false}}`.
-- `overlays/r2-policy/policy_tables.py`: `permisos_usuario()` lee esas excepciones; `flujos_permiso_usuario()`
-  genera, por cada una, un flujo en la MISMA tabla del rol (coincide con la VLAN de la sesión) pero con
-  `ETH_SRC` de esa MAC puntual y prioridad `PRIO_PERMISO_USUARIO = 30500` (sobre `PRIO_ROL = 30000`, para
-  ganarle a la regla genérica del rol solo para esa MAC).
-- **Por qué un flujo extra y no una tabla aparte:** una excepción solo tiene sentido mientras ese usuario tenga
-  sesión en esa MAC — no es una propiedad permanente del switch como el resto de la tabla (`flujos_dispositivo`,
-  que `sincronizar()` reenvía cada 15 s). Por eso `policy_mapper.py` los instala y los borra junto con el flujo
-  principal de la sesión (`_instalar_permisos_usuario`/`_borrar_flujos_sesion`), en los 7 puntos donde se crea o
-  se cierra una sesión (802.1X, portal, ascenso, revocación R5, logout del agente, expiración por tiempo), no
-  como parte de `flujos_dispositivo`.
-- `apps/onos/policy_mapper/session_manager.py`: `ActiveSession.override_flow_ids` (lista) para poder borrar
-  esos flujos extra junto con el principal.
-- **Panel real** (`apps/onos/policy_mapper/policy_mapper.py`, sección "PANEL DE ADMINISTRACIÓN", servido en
-  `/panel/ui` vía `panel_static/index.html`, SPA sin dependencias/build):
-  - `POST /panel/login`: usuario y contraseña contra LDAP, igual que el portal, pero exige que el grupo
-    resuelva al rol `superadmin` (403 si no). Devuelve un token (`secrets.token_urlsafe`, en memoria, vence en
-    `PANEL_TOKEN_DURACION_S`, 1 h por defecto) — **decisión:** no reusar `PORTAL_TOKEN`/`AGENTE_TOKEN` porque
-    esos son secretos compartidos con un servicio de confianza del plano de datos (el portal web, el agente del
-    host); aquí entra una PERSONA con su propia credencial, el mismo patrón que ya tenía `/portal/login`.
-  - `GET /panel/sessions`, `GET /panel/events`: envuelven los endpoints existentes, exigiendo el token.
-  - `GET /panel/permisos`, `POST /panel/permisos/{usuario}`, `DELETE /panel/permisos/{usuario}/{servicio}`:
-    gestionan `permisos_usuario`, persistido en `policy.local.yaml` (sobrevive un reinicio, igual que cualquier
-    otro override de despliegue) y, si el usuario tiene sesión activa en ese momento, la reinstalan de inmediato
-    (`_recargar_politica_y_refrescar_sesion`) — no hace falta reiniciar el mapper, a diferencia de agregar un
-    rol nuevo (que sí cambia la forma de una tabla, no solo una excepción puntual).
-  - `GET /panel/devices`, `GET /panel/flows/{dpid}`: para el punto 5 (ver abajo).
-  - Frontend: `apps/onos/policy_mapper/panel_static/index.html`, una sola página (login + pestañas Sesiones/
-    Eventos/Permisos/Validación), JS vanilla sin build, mismo espíritu sin-dependencias que
-    `tests/playground/portal_cautivo/server.py` pero sirviéndose desde el propio FastAPI del mapper (tiene
-    sentido: a diferencia del portal cautivo, que vive en el plano de datos y habla con el mapper por un
-    secreto compartido, el panel es un cliente más de la propia API del mapper, autenticado con su token).
+### Rol `superadmin`: matriz propia, 802.1X con equipo dedicado (no el portal)
+- `overlays/r2-policy/policy.yaml`: `roles.superadmin = {matriz: superadmin, tabla: 45}` — matriz **PROPIA**,
+  no la de `administrator`. **Por qué:** si se reusara la de soporte, un cambio futuro a los permisos de soporte
+  afectaría también al superadmin sin querer, y soporte heredaría el panel sin haberlo decidido. La matriz
+  `superadmin` duplica cada servicio que tiene `administrator` (mismas filas en `rules:`) y agrega, exclusivo,
+  `admin_panel` (nuevo servicio, `10.0.0.50:8480`).
+- El superadmin **ya no entra por el portal**: se quitó de `portal.grupos` y de `portal.login_directo`. Entra
+  por 802.1X como UN equipo dedicado, igual que `alumno01`/`support01` — no por el usuario y clave de una
+  persona. Se eligió este diseño (de `topologia14-deploy`) sobre el de la v1 (persona + portal) porque el
+  equipo da un anclaje físico (MAC, switch, puerto) que el portal no puede verificar.
+- `overlays/r1-ldap/ldif/custom/estructura.ldif`: el usuario `superadmin01` (cuenta personal) y su grupo de la
+  v1 se reemplazaron por una **plantilla comentada** (usuario `uid=<equipo>` + grupo `cn=superadmin`, igual
+  patrón que el resto de equipos): el equipo real todavía no se elige en el VNRT. **La v1 nunca llegó a
+  aplicarse en vivo** (ningún `ldapadd` contra ctrl-2) — confirmarlo con Gabriel si hay dudas.
+- `apps/onos/policy_mapper/policy_mapper.py`: `rol_de_802_1x()` (portada de `topologia14-deploy`) resuelve el
+  rol de una sesión 802.1X contra `policy.yaml` por coincidencia EXACTA, en vez del `if "docente" in rol /
+  elif "alumno" / elif "soporte" / else: rechazar` que había antes. **Por qué este cambio es necesario, no
+  cosmético:** con el `if` viejo, cualquier rol que no fuera esos tres (como `superadmin`) se rechazaba con
+  "Rol sin acceso autorizado" aunque estuviera bien en LDAP/RADIUS/`policy.yaml` — era la única razón por la
+  que el superadmin nunca podría haber entrado por 802.1X. `ROLES_SOLO_PORTAL = ("invitado",)` excluye al
+  invitado aunque figure en `roles` (sigue entrando solo por el portal).
 
-### Punto 5: validación visual contra flows reales
-`GET /panel/flows/{dpid}` devuelve, para un switch, los flujos reales en ONOS filtrados al `appId` de R2
-(`org.campus.r2`) junto a los que `policy_tables.flujos_dispositivo()` dice que deberían estar según
-`policy.yaml` — la misma función que usa `sincronizar()` para instalarlos de verdad, así que "esperado" nunca
-se desincroniza de lo que el código realmente instalaría. El panel los muestra lado a lado (pestaña
-"Validación visual") para comparar a simple vista en vez de hacerlo a mano por `curl`/`ovs-ofctl`.
+### Permisos por cuenta puntual: `excepciones.py` reemplaza a `permisos_usuario`
+`excepciones.py` (portado de `topologia14-deploy`, con tests propios) resultó más maduro que la v1: límites
+(`MAX_SERVICIOS_POR_USUARIO=3`, `MAX_USUARIOS=10`), expiración (`hasta`, hasta `MAX_DIAS_HASTA=90` días),
+`no_excepcionables` (servicios que nunca se abren por excepción, `network_management` por defecto) y, sobre
+todo, **restringido por rol** (`roles: [docente]` por defecto): una excepción es para una PERSONA (un
+profesor), nunca para la identidad de un equipo (`alumno01`). Vive en `excepciones.yaml` junto a `policy.yaml`
+(no se versiona; variable de entorno `EXCEPCIONES_PATH` para pruebas). Se adaptó un solo detalle al portarla:
+`flujos_excepcion()` llama a `policy_tables._salida(politica, dpid)` (dos argumentos) en vez de la firma de un
+argumento de `topologia14-deploy`, porque esta rama ya tiene el reenvío proactivo por switch que no existía
+cuando `topologia14-deploy` se separó.
+
+`apps/onos/policy_mapper/session_manager.py`: `ActiveSession.excepcion_flow_ids` (antes `override_flow_ids`).
+`policy_mapper.py`: `_instalar_excepciones`/`_borrar_flujos_sesion` instalan y retiran esos flujos junto con el
+de sesión en los mismos puntos de siempre (802.1X, portal, ascenso, revocación R5, logout del agente,
+expiración por tiempo). `/panel/permisos/*` (el `true/false` por servicio de la v1) se reemplazó por
+`/panel/excepciones/*` (lista de servicios + motivo + fecha, acorde al nuevo modelo): `GET`, `POST` (reemplaza
+la entrada entera, valida con `excepciones.validar(alta=True)`, 400 con todos los errores si no pasa), `DELETE`.
+
+### Bug encontrado y corregido al portar: el login del panel se había quedado sin forma de resolver "superadmin"
+`POST /panel/login` seguía usando `portal_auth.rol_de_grupos(POLITICA, grupos)`, que lee `portal.grupos` — pero
+`superadmin` se quitó justamente de esa tabla (ya no usa el portal). Sin arreglo, **nadie habría podido entrar
+al panel**: el login LDAP+token que Gabriel pidió mantener habría quedado roto por un efecto colateral del
+cambio de acceso del superadmin. Se agregó una tabla propia, decimal de `portal.grupos`: `panel.grupos:
+{superadmin: superadmin}` en `policy.yaml`, y `portal_auth.rol_de_panel()` (mismo patrón que `rol_de_grupos`,
+pero sobre `panel.grupos`). Reusa el mismo grupo/equipo LDAP `superadmin` que ya existe como plantilla para
+802.1X — no hace falta ninguna cuenta ni grupo LDAP nuevo, porque ese equipo, según su propio comentario en
+`estructura.ldif`, "es el único que entra al panel".
+
+### Apps ONOS portadas (DHCP, meters, ARP): código presente, SIN activar
+Se portaron `campus-dhcp`, `campus-meters` y `gateway-arp` (Maven completo, tests JUnit, `.oar` compilado,
+`README.md` propio) desde `topologia14-deploy:R2/onos-app/*` a `apps/onos/{campus-dhcp,campus-meters,
+gateway-arp}/`. Detalle completo y la decisión pendiente (si `campus-dhcp` debe reemplazar la app DHCP nativa
+de ONOS que `infra/ctrl/up.sh` ya configura) en `apps/onos/README_CAMPUS_APPS.md` — **no están conectadas a
+`infra/ctrl`**; activar `campus-dhcp` sin resolver antes ese conflicto duplicaría el servicio DHCP. Tampoco se
+portaron los scripts `generar_config_dhcp.py`/`generar_config_meters.py`/`generar_config_gateway_arp.py` ni los
+playbooks de `R1/deploy/topologia14` (86 archivos) que instalarían/activarían estas apps de verdad — queda
+pendiente como tarea aparte, más grande, para cuando el equipo decida activarlas.
 
 ### Tests
-`overlays/r2-policy/tests/test_policy_tables.py` (funciones puras de `permisos_usuario`/`flujos_permiso_usuario`)
-y `apps/onos/policy_mapper/tests/test_permisos_usuario.py` (instalación/borrado junto con la sesión 802.1X y de
-portal, login del panel restringido a superadmin, token exigido, crear/borrar una excepción con reinstalación
-en caliente, y la comparación de `/panel/flows`). Suite completa (menos `tests/playground/slice`, roto desde
-antes de esta sesión por un archivo que falta, no por este cambio): 545 tests, todos en verde.
+Reemplaza a `apps/onos/policy_mapper/tests/test_permisos_usuario.py` (borrado):
+`apps/onos/policy_mapper/tests/test_excepciones_y_panel.py` — `rol_de_802_1x()` (incluye que no haga match por
+subcadena), el superadmin autenticando por 802.1X y el invitado rechazado, instalación/retiro de flujos de
+excepción junto con la sesión (802.1X vía portal con ascenso, logout, reinstalación en caliente desde el
+panel), y `/panel/login` + `/panel/excepciones/*` (login restringido al grupo superadmin vía `panel.grupos`,
+alta inválida con 400 y todos los errores, baja, 401 sin token). `overlays/r2-policy/tests/test_policy_tables.py`
+agrega los tests puros de la matriz/tabla propia del superadmin, de `excepciones.yaml` fusionado en
+`cargar_politica()`, y de la tabla `panel.grupos` separada de `portal.grupos`. `apps/onos/policy_mapper/
+tests/test_ascenso.py` se corrigió (`login_directo == {"invitado"}`, ya no incluye `superadmin`). Suite
+completa (`overlays/r2-policy/tests apps/onos/policy_mapper/tests tests/test_prioridades.py`): 364 tests;
+todo el repo menos `tests/playground` (roto desde antes de esta sesión): 500 tests, todos en verde.
 
-### Lo que sigue (punto 4, y después 1 y 6)
-Falta levantar el panel contra un despliegue real (probar `/panel/login` con LDAP de verdad, no mockeado) y,
-más adelante, desplegar el frontend del portal cautivo en `infra/` y correr `slice.py portal` contra las VM —
-eso es lo que ya decía este documento para los puntos 1 y 6, sin cambios.
+### Lo que sigue
+- Decidir con el equipo qué equipo físico del VNRT es el superadmin (LDAP, MAC, switch, puerto) — hoy es una
+  plantilla comentada, a propósito, igual que en `topologia14-deploy`.
+- Decidir si/cuándo activar `campus-dhcp`/`campus-meters`/`gateway-arp` contra `infra/ctrl` (ver conflicto DHCP
+  arriba) y portar `generar_config_*.py` + los playbooks de `R1/deploy/topologia14`.
+- Punto 4 (probar todo contra un despliegue real, no mockeado) y, después, los puntos 1 y 6 (desplegar el
+  frontend del portal cautivo en `infra/`, correr `slice.py portal` contra las VM reales) — sin cambios desde
+  la primera versión de este documento.
+
+## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
+
+<details>
+<summary>Diseño original de superadmin/panel/permisos_usuario (reemplazado por el addendum 2; no desplegado en vivo)</summary>
+
+- `overlays/r2-policy/policy.yaml`: `roles.superadmin = {matriz: administrator, tabla: 45}` (matriz reusada,
+  no propia). `portal.grupos.superadmin = superadmin`, agregado a `portal.login_directo`: entraba directo por
+  el portal con usuario y clave de persona.
+- Permisos puntuales: sección `permisos_usuario: {usuario_ldap: {servicio: true|false}}` en `policy.yaml`/
+  `policy.local.yaml`; `policy_tables.permisos_usuario()` + `flujos_permiso_usuario()`; prioridad
+  `PRIO_PERMISO_USUARIO = 30500`. `ActiveSession.override_flow_ids`.
+- Panel: `POST /panel/login` (LDAP + token propio, igual patrón que ahora), `GET /panel/permisos`,
+  `POST/DELETE /panel/permisos/{usuario}[/{servicio}]`, `GET /panel/devices`, `GET /panel/flows/{dpid}`.
+  `apps/onos/policy_mapper/panel_static/index.html` (SPA sin build).
+- Tests: `apps/onos/policy_mapper/tests/test_permisos_usuario.py` (borrado en el addendum 2) y los de
+  `permisos_usuario`/`flujos_permiso_usuario` en `test_policy_tables.py` (reemplazados por los de
+  `excepciones.yaml`).
+
+</details>

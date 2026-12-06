@@ -94,18 +94,24 @@ physicalDeliveryOfficeName: of:0000000000000001
 roomNumber: 3
 departmentNumber: 1
 
-# Superadmin: cuenta PERSONAL, como profesor01/02. Entra DIRECTO por el portal cautivo (portal.login_directo en
-# overlays/r2-policy/policy.yaml), sin necesitar un equipo ya autenticado por 802.1X: administra el sistema
-# (panel de administracion), no un equipo de aula. Por eso no lleva MAC, switch ni puerto.
-
-dn: uid=superadmin01,ou=users,dc=example,dc=org
-objectClass: inetOrgPerson
-uid: superadmin01
-sn: Superadmin
-cn: superadmin01@example.org
-mail: superadmin01@example.org
-userPassword: password123
-departmentNumber: 4
+# Superadmin (PLANTILLA, no se carga): UN equipo dedicado que se autentica por 802.1X (NO entra por el portal) y es el unico que
+# entra al panel de la red y da de alta y de baja las excepciones por cuenta (decision adoptada de topologia14-deploy, igual que el
+# superadmin de overlays/r2-policy/policy.yaml). Su identidad es el EQUIPO, no una persona: lleva MAC, switch y puerto fijos como
+# los demas equipos (alumno*, support01). Falta elegir cual es ese equipo en el VNRT real. Este bloque solo se carga con el
+# directorio LDAP vacio: en vivo se agrega con `ldapadd` (en ctrl-1; replica a ctrl-2/ctrl-3) y el certificado del equipo debe tener
+# ese CN. Descomentar y completar <equipo>, <MAC>, <DPID> y <puerto>.
+#
+# dn: uid=<equipo>,ou=users,dc=example,dc=org
+# objectClass: inetOrgPerson
+# uid: <equipo>
+# sn: Superadmin
+# cn: <equipo>@example.org
+# mail: <equipo>@example.org
+# userPassword: <clave inicial; cambiarla al cargarlo>
+# description: <MAC>
+# physicalDeliveryOfficeName: <DPID del switch de acceso>
+# roomNumber: <puerto>
+# departmentNumber: 4
 
 # ---------------------------------- Grupos ---------------------------------- #
 # Grupo de Profesores
@@ -132,12 +138,13 @@ objectClass: groupOfNames
 cn: soporteTI
 member: uid=support01,ou=users,dc=example,dc=org
 
-# Grupo de Superadmin
-
-dn: cn=superadmin,ou=groups,dc=example,dc=org
-objectClass: groupOfNames
-cn: superadmin
-member: uid=superadmin01,ou=users,dc=example,dc=org
+# Grupo de Superadmin (PLANTILLA, no se carga: ver el bloque comentado del usuario mas arriba). El grupo debe ser DISTINTO de los
+# demas: RADIUS da el rol del primer grupo que coincide.
+#
+# dn: cn=superadmin,ou=groups,dc=example,dc=org
+# objectClass: groupOfNames
+# cn: superadmin
+# member: uid=<equipo>,ou=users,dc=example,dc=org
 
 # Invitados (entran por el portal cautivo; sin MAC ni puerto asignados)
 

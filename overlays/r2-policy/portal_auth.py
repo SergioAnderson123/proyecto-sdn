@@ -22,6 +22,20 @@ def rol_de_grupos(politica: dict, grupos: Iterable[str]) -> Optional[str]:
     return None
 
 
+def rol_de_panel(politica: dict, grupos: Iterable[str]) -> Optional[str]:
+    """Rol del primer grupo LDAP que figure en `panel.grupos` (None si ninguno: sin acceso al panel).
+
+    Tabla DISTINTA de `portal.grupos`: el superadmin no usa el portal cautivo (entra por 802.1X como un equipo
+    mas), asi que su grupo LDAP no esta en `portal.grupos`. Pero ese mismo grupo/equipo es, por diseno, el unico
+    que entra al panel con usuario y clave (ver el comentario del equipo superadmin en estructura.ldif), de modo
+    que el panel necesita su propia tabla de grupo -> rol para no depender de `portal.grupos`."""
+    tabla = politica.get("panel", {}).get("grupos", {})
+    for g in grupos:
+        if g in tabla:
+            return tabla[g]
+    return None
+
+
 def autenticar_ldap(usuario: str, clave: str) -> Optional[list]:
     """Bind simple como el usuario; devuelve sus grupos (cn) si la clave es correcta, None si no."""
     if not usuario or not clave:                      # un bind sin clave es anónimo y "tendría éxito"

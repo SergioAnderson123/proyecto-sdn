@@ -9,6 +9,7 @@ import hmac
 import os
 import secrets
 import time
+from datetime import date, datetime
 from typing import List, Optional
 from fastapi import Depends, FastAPI, Header, HTTPException
 import httpx
@@ -19,6 +20,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 import eventos
+import excepciones
 import policy_tables
 import portal_auth
 from session_manager import ActiveSession, session_store
@@ -41,6 +43,27 @@ R2_MAB_URL = os.getenv("R2_MAB_URL", "http://r2-mab-vm:5001").rstrip("/")
 # R2: TABLAS DE ROL (qué recursos alcanza cada rol) a partir de policy.yaml
 # -----------------------------------------------------------------------------
 POLITICA = policy_tables.cargar_politica()
+
+
+# -----------------------------------------------------------------------------
+# ROL DE UNA SESIÓN 802.1X: sale de policy.yaml, no de un if por rol (portado de topologia14-deploy)
+# -----------------------------------------------------------------------------
+ROLES_SOLO_PORTAL = ("invitado",)                  # no entran por 802.1X (el invitado entra por el portal): RADIUS no los manda y, si llegaran, se rechazan
+NOMBRES_DE_ROL = {"soporte": "Administrador"}      # lo que muestra /sessions; el resto, el rol con mayúscula inicial
+
+
+def rol_de_802_1x(politica: dict, x_rol_ldap: str):
+    """(tabla, nombre) del rol que RADIUS manda en `X-Rol-LDAP`, o None si no tiene acceso por 802.1X.
+
+    Antes eran tres `if "docente" in rol`, `"alumno"` y `"soporte"` escritos en el código: un rol nuevo (como
+    `superadmin`) se rechazaba con «Rol sin acceso autorizado» aunque estuviera en LDAP, RADIUS y policy.yaml.
+    Ahora la tabla (= VLAN) y el rol salen de `roles` en policy.yaml, con coincidencia EXACTA del nombre (no por
+    subcadena: `superadmin` no debe casar con otro rol que lo contenga). Lo que no figura en la política se rechaza."""
+    rol = (x_rol_ldap or "").strip().lower()
+    info = (politica.get("roles") or {}).get(rol)
+    if not info or rol in ROLES_SOLO_PORTAL:
+        return None
+    return int(info["tabla"]), NOMBRES_DE_ROL.get(rol) or rol.capitalize()
 
 
 async def _sincronizar_tablas(forzar: bool = False) -> dict:
@@ -194,7 +217,7 @@ async def _restaurar_base(ses: ActiveSession, motivo: str) -> None:
         eventos.registrar("logout", ses.username, ses.mac, ses.dpid, ses.port, f"Ascenso {motivo}; no se pudo restaurar {base.rol}", ses.rol)
         return
     base.flow_id = flow_id
-    base.override_flow_ids = await _instalar_permisos_usuario(base.dpid, base.mac, base.vlan, base.username)
+    base.excepcion_flow_ids = await _instalar_excepciones(base.dpid, base.mac, base.vlan, base.username)
     session_store.register_session(base)
     print(f"\n[PORTAL] Ascenso de {ses.username} ({ses.mac}) {motivo}; el equipo vuelve a {base.rol}")
     eventos.registrar("logout", ses.username, ses.mac, ses.dpid, ses.port, f"Portal: sesión {ses.rol} {motivo}; el equipo vuelve a {base.rol}", ses.rol)
@@ -250,14 +273,14 @@ async def portal_login(p: PortalLogin, x_portal_token: str = Header(default=""))
     if not flow_id:
         if base is not None:     # no se pudo subir: el equipo conserva su rol base
             base.flow_id = await inyectar_flujo_tabla_0(base.dpid, base.port, base.mac, base.vlan)
-            base.override_flow_ids = await _instalar_permisos_usuario(base.dpid, base.mac, base.vlan, base.username)
+            base.excepcion_flow_ids = await _instalar_excepciones(base.dpid, base.mac, base.vlan, base.username)
             session_store.register_session(base)
         raise HTTPException(status_code=502, detail="No se pudo instalar la sesión en el switch")
     nombre = rol.capitalize()
-    override_flow_ids = await _instalar_permisos_usuario(dpid, mac, vlan, p.usuario)
+    excepcion_flow_ids = await _instalar_excepciones(dpid, mac, vlan, p.usuario)
     session_store.register_session(ActiveSession(username=p.usuario, mac=mac, dpid=dpid, port=port, vlan=vlan,
                                                  rol=nombre, flow_id=flow_id, metodo="Portal", base=base,
-                                                 override_flow_ids=override_flow_ids,
+                                                 excepcion_flow_ids=excepcion_flow_ids,
                                                  expira=time.time() + policy_tables.duracion_sesion_portal(POLITICA, rol)))
     if base is not None:
         print(f"  [V] ASCENSO: {p.usuario} sube {base.username} ({base.rol}) a {nombre} en {dpid}:{port} -> tabla {base.vlan} -> {vlan}")
@@ -350,6 +373,7 @@ async def ver_sesiones():
                 "metodo": ses.metodo,
                 "expira": ses.expira,
                 "base": ses.base.username if ses.base else None,   # ascenso por el portal: sesion 802.1X del equipo que reemplaza
+                "excepcion_flow_ids": ses.excepcion_flow_ids,
             }
             for mac, ses in session_store._sessions_by_mac.items()
         },
@@ -644,7 +668,7 @@ async def eliminar_flujo_onos(dpid: str, flow_id: str) -> None:
 
 
 async def inyectar_flujo(dpid: str, flow_payload: dict) -> Optional[str]:
-    """POST genérico de un flujo ya armado a ONOS (lo usan los permisos por usuario del panel); devuelve su flow_id."""
+    """POST genérico de un flujo ya armado a ONOS (lo usan las excepciones por cuenta del panel); devuelve su flow_id."""
     url = f"{ONOS_BASE_URL}/flows/{dpid}"
     async with httpx.AsyncClient() as client:
         try:
@@ -652,19 +676,24 @@ async def inyectar_flujo(dpid: str, flow_payload: dict) -> Optional[str]:
             if resp.status_code in [200, 201]:
                 location = resp.headers.get("Location", "")
                 return location.split("/")[-1] if location else "active_flow"
-            print(f"  [TCAM ERROR] Flujo de usuario: ONOS respondió {resp.status_code}: {resp.text}")
+            print(f"  [TCAM ERROR] Flujo de excepción: ONOS respondió {resp.status_code}: {resp.text}")
         except Exception as e:
-            print(f"  [TCAM ERROR] Flujo de usuario: {e}")
+            print(f"  [TCAM ERROR] Flujo de excepción: {e}")
     return None
 
 
-async def _instalar_permisos_usuario(dpid: str, mac: str, vlan: int, username: str) -> List[str]:
-    """Instala las excepciones de `permisos_usuario` (policy.yaml, panel de administración) para esta sesión.
-
-    Devuelve sus flow_id (vacío si el usuario no tiene ninguna excepción); se guardan en `ActiveSession.override_flow_ids`
-    para poder borrarlos junto con el flujo principal de la sesión."""
+async def _instalar_excepciones(dpid: str, mac: str, vlan: int, username: str) -> List[str]:
+    """Instala, para esta sesión, los flujos de las excepciones por cuenta que tenga (`excepciones.py`, portado de
+    topologia14-deploy). Devuelve sus flow_id (vacío si la cuenta no tiene ninguna excepción vigente, o si su rol no
+    las admite); se guardan en `ActiveSession.excepcion_flow_ids` para poder borrarlos junto con el flujo principal."""
+    rol = policy_tables.rol_de_vlan(POLITICA, vlan)
+    if rol is None:
+        return []
+    servicios = excepciones.excepciones_de(POLITICA, username, rol, datetime.now())
+    if not servicios:
+        return []
     flow_ids = []
-    for flujo in policy_tables.flujos_permiso_usuario(POLITICA, dpid, vlan, mac, username):
+    for flujo in excepciones.flujos_excepcion(POLITICA, dpid, vlan, mac, servicios):
         fid = await inyectar_flujo(dpid, flujo)
         if fid:
             flow_ids.append(fid)
@@ -672,9 +701,9 @@ async def _instalar_permisos_usuario(dpid: str, mac: str, vlan: int, username: s
 
 
 async def _borrar_flujos_sesion(ses: ActiveSession) -> None:
-    """Borra el flujo principal de una sesión y, si tiene, sus excepciones de `permisos_usuario`."""
+    """Borra el flujo principal de una sesión y, si tiene, sus excepciones por cuenta."""
     await eliminar_flujo_onos(ses.dpid, ses.flow_id)
-    for fid in ses.override_flow_ids:
+    for fid in ses.excepcion_flow_ids:
         await eliminar_flujo_onos(ses.dpid, fid)
 
 
@@ -830,20 +859,12 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
     # -------------------------------------------------------------------------
     # ASIGNACIÓN DE POLÍTICA Y ROL (R1 -> R2)
     # -------------------------------------------------------------------------
-    rol_lower = x_rol_ldap.lower()
-    if "docente" in rol_lower:
-        vlan_final = 10  # VLAN 10 y Tabla 10 (Acceso a Sistema de Notas)
-        rol_nombre = "Docente"
-    elif "alumno" in rol_lower:
-        vlan_final = 20  # VLAN 20 y Tabla 20 (Bloqueo a Sistema de Notas)
-        rol_nombre = "Alumno"
-    elif "soporte" in rol_lower:
-        vlan_final = 40  # VLAN 40 y Tabla 40 (Administrador: acceso total; la 30 queda para IoT/MAB)
-        rol_nombre = "Administrador"
-    else:
+    asignado = rol_de_802_1x(POLITICA, x_rol_ldap)
+    if asignado is None:
         print("  [X] RECHAZO: Rol institucional sin permisos")
         eventos.registrar("rechazado", identidad_ldap, mac_fisica, dpid, port, "Rol institucional sin permisos", x_rol_ldap)
         raise HTTPException(status_code=403, detail="Rol sin acceso autorizado")
+    vlan_final, rol_nombre = asignado   # la VLAN es la tabla del rol en policy.yaml (10 docente, 20 alumno, 40 soporte, 45 superadmin; la 30 queda para IoT/MAB)
 
     # R2: las tablas de rol deben existir antes de que el flujo de sesión mande tráfico a ellas
     if await policy_tables.faltantes(POLITICA, [dpid], ONOS_BASE_URL, ONOS_AUTH):
@@ -851,7 +872,7 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
 
     # Inyección de regla en hardware en Tabla 0
     flow_id = await inyectar_flujo_tabla_0(dpid, port, mac_fisica, vlan_final)
-    override_flow_ids = await _instalar_permisos_usuario(dpid, mac_fisica, vlan_final, identidad_ldap)
+    excepcion_flow_ids = await _instalar_excepciones(dpid, mac_fisica, vlan_final, identidad_ldap)
 
     # Registro en el gestor de sesiones
     session_store.register_session(
@@ -863,7 +884,7 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
             vlan=vlan_final,
             rol=rol_nombre,
             flow_id=flow_id,
-            override_flow_ids=override_flow_ids,
+            excepcion_flow_ids=excepcion_flow_ids,
         )
     )
 
@@ -1008,7 +1029,7 @@ async def panel_login(p: PanelLogin):
     if grupos is None:
         eventos.registrar("rechazado", p.usuario, detalle="Panel: usuario o contraseña incorrectos")
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
-    rol = portal_auth.rol_de_grupos(POLITICA, grupos)
+    rol = portal_auth.rol_de_panel(POLITICA, grupos)
     if rol != "superadmin":
         eventos.registrar("rechazado", p.usuario, detalle="Panel: su grupo LDAP no es superadmin", rol=rol or "")
         raise HTTPException(status_code=403, detail="Solo el grupo superadmin entra al panel de administración")
@@ -1045,76 +1066,96 @@ async def panel_events(limit: int = 50, usuario_panel: str = Depends(_verificar_
     return await ver_eventos(limit)
 
 
-@app.get("/panel/permisos")
-async def panel_ver_permisos(usuario_panel: str = Depends(_verificar_panel)):
-    """Todas las excepciones de `permisos_usuario` vigentes y el catálogo de servicios, para llenar el formulario del panel."""
+@app.get("/panel/excepciones")
+async def panel_ver_excepciones(usuario_panel: str = Depends(_verificar_panel)):
+    """La sección `excepciones` vigente (roles que admiten excepción, servicios no excepcionables y la lista de
+    cuentas) y el catálogo de servicios, para llenar el formulario del panel."""
+    sec = POLITICA.get("excepciones") or {"roles": list(excepciones.ROLES_POR_DEFECTO),
+                                          "no_excepcionables": list(excepciones.NO_EXCEPCIONABLES_POR_DEFECTO), "lista": []}
     return {
-        "permisos_usuario": POLITICA.get("permisos_usuario", {}),
+        "roles": sec["roles"], "no_excepcionables": sec["no_excepcionables"],
+        "lista": [{"usuario": e["usuario"], "servicios": e["servicios"], "motivo": e["motivo"],
+                  "hasta": e["hasta"].isoformat() if e["hasta"] else None} for e in sec["lista"]],
         "services": sorted(POLITICA.get("services", {}).keys()),
     }
 
 
-def _ruta_policy_local() -> str:
-    return os.path.splitext(policy_tables.POLICY_PATH)[0] + ".local.yaml"
+def _ruta_excepciones() -> str:
+    return excepciones.ruta_excepciones(policy_tables.POLICY_PATH)
 
 
-def _leer_policy_local() -> dict:
-    ruta = _ruta_policy_local()
+def _leer_excepciones_bruto() -> dict:
+    ruta = _ruta_excepciones()
     if not os.path.isfile(ruta):
         return {}
     with open(ruta, encoding="utf8") as f:
         return yaml.safe_load(f) or {}
 
 
-def _escribir_policy_local(datos: dict) -> None:
-    with open(_ruta_policy_local(), "w", encoding="utf8") as f:
+def _escribir_excepciones_bruto(datos: dict) -> None:
+    with open(_ruta_excepciones(), "w", encoding="utf8") as f:
         yaml.safe_dump(datos, f, allow_unicode=True, sort_keys=False)
 
 
 async def _recargar_politica_y_refrescar_sesion(usuario_destino: str) -> None:
-    """Recarga POLITICA desde disco (policy.yaml + policy.local.yaml) y, si `usuario_destino` tiene una sesión
-    activa ahora mismo, reinstala sus flujos de excepción con el valor nuevo: no hace falta reiniciar el mapper,
-    a diferencia de un cambio de rol en policy.yaml (que sí cambia la forma de la tabla, no solo una excepción)."""
+    """Recarga POLITICA desde disco (policy.yaml + policy.local.yaml + excepciones.yaml) y, si `usuario_destino`
+    tiene una sesión activa ahora mismo, reinstala sus flujos de excepción con el valor nuevo: no hace falta
+    reiniciar el mapper, a diferencia de un cambio de rol en policy.yaml (que sí cambia la forma de la tabla, no
+    solo una excepción puntual)."""
     global POLITICA
     POLITICA = policy_tables.cargar_politica()
     ses = session_store.get_by_username(usuario_destino)
     if ses is None:
         return
-    for fid in ses.override_flow_ids:
+    for fid in ses.excepcion_flow_ids:
         await eliminar_flujo_onos(ses.dpid, fid)
-    ses.override_flow_ids = await _instalar_permisos_usuario(ses.dpid, ses.mac, ses.vlan, usuario_destino)
+    ses.excepcion_flow_ids = await _instalar_excepciones(ses.dpid, ses.mac, ses.vlan, usuario_destino)
 
 
-class PermisoUsuario(BaseModel):
-    servicio: str
-    permitido: bool
+class ExcepcionUsuario(BaseModel):
+    servicios: List[str]
+    motivo: str
+    hasta: Optional[str] = None   # "AAAA-MM-DD"; None = no vence (hasta MAX_DIAS_HASTA no aplica, ver excepciones.validar)
 
 
-@app.post("/panel/permisos/{usuario_destino}")
-async def panel_set_permiso(usuario_destino: str, p: PermisoUsuario, usuario_panel: str = Depends(_verificar_panel)):
-    """Crea o cambia, para un usuario puntual, una excepción al permiso de su rol sobre un servicio del catálogo.
+@app.post("/panel/excepciones/{usuario_destino}")
+async def panel_set_excepcion(usuario_destino: str, e: ExcepcionUsuario, usuario_panel: str = Depends(_verificar_panel)):
+    """Da de alta (o reemplaza entera) la excepción de una cuenta puntual: los servicios que esta sesión no tiene
+    abren por `motivo`, hasta la fecha `hasta` (opcional). Solo las cuentas de los roles en `excepciones.roles`
+    (`docente` por defecto: una excepción es para una PERSONA, nunca para la identidad de un equipo como `alumno01`).
 
-    Se persiste en policy.local.yaml (sobrevive un reinicio del mapper) y, si el usuario tiene sesión activa, se
-    reinstala de inmediato en el switch (ver `_recargar_politica_y_refrescar_sesion`)."""
-    if p.servicio not in POLITICA.get("services", {}):
-        raise HTTPException(status_code=404, detail="Servicio desconocido")
-    datos = _leer_policy_local()
-    datos.setdefault("permisos_usuario", {}).setdefault(usuario_destino, {})[p.servicio] = p.permitido
-    _escribir_policy_local(datos)
+    Se valida entera contra `policy.yaml` (`excepciones.validar`, `alta=True`: un `hasta` ya pasado es un error aquí,
+    a diferencia de cuando se carga al arrancar) y se persiste en excepciones.yaml (no se versiona). Si la cuenta
+    tiene sesión activa, se reinstala de inmediato en el switch (ver `_recargar_politica_y_refrescar_sesion`)."""
+    datos = _leer_excepciones_bruto()
+    datos.setdefault("roles", list(excepciones.ROLES_POR_DEFECTO))
+    u = excepciones.normalizar_usuario(usuario_destino)
+    lista = [x for x in datos.get("lista", []) if excepciones.normalizar_usuario(x.get("usuario")) != u]
+    nueva = {"usuario": usuario_destino, "servicios": e.servicios, "motivo": e.motivo}
+    if e.hasta:
+        nueva["hasta"] = e.hasta
+    lista.append(nueva)
+    datos["lista"] = lista
+    try:
+        excepciones.validar(POLITICA, datos, date.today(), alta=True)
+    except excepciones.ExcepcionesInvalidas as exc:
+        raise HTTPException(status_code=400, detail="; ".join(exc.errores))
+    _escribir_excepciones_bruto(datos)
     await _recargar_politica_y_refrescar_sesion(usuario_destino)
-    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: {usuario_destino} -> {p.servicio}={p.permitido}", rol="superadmin")
-    return {"status": "ok", "usuario": usuario_destino, "permisos": POLITICA.get("permisos_usuario", {}).get(usuario_destino, {})}
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: excepción de {usuario_destino} -> {e.servicios} ({e.motivo})", rol="superadmin")
+    return {"status": "ok", "usuario": usuario_destino, "excepciones": POLITICA.get("excepciones", {})}
 
 
-@app.delete("/panel/permisos/{usuario_destino}/{servicio}")
-async def panel_borrar_permiso(usuario_destino: str, servicio: str, usuario_panel: str = Depends(_verificar_panel)):
-    """Quita una excepción (el usuario vuelve a lo que diga el permiso genérico de su rol para ese servicio)."""
-    datos = _leer_policy_local()
-    (datos.get("permisos_usuario", {}).get(usuario_destino, {}) or {}).pop(servicio, None)
-    _escribir_policy_local(datos)
+@app.delete("/panel/excepciones/{usuario_destino}")
+async def panel_borrar_excepcion(usuario_destino: str, usuario_panel: str = Depends(_verificar_panel)):
+    """Quita la excepción de una cuenta (vuelve a lo que diga, solamente, el permiso genérico de su rol)."""
+    datos = _leer_excepciones_bruto()
+    u = excepciones.normalizar_usuario(usuario_destino)
+    datos["lista"] = [x for x in datos.get("lista", []) if excepciones.normalizar_usuario(x.get("usuario")) != u]
+    _escribir_excepciones_bruto(datos)
     await _recargar_politica_y_refrescar_sesion(usuario_destino)
-    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: quita excepción {usuario_destino}/{servicio}", rol="superadmin")
-    return {"status": "ok", "usuario": usuario_destino, "permisos": POLITICA.get("permisos_usuario", {}).get(usuario_destino, {})}
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: quita la excepción de {usuario_destino}", rol="superadmin")
+    return {"status": "ok", "usuario": usuario_destino}
 
 
 @app.get("/panel/devices")
