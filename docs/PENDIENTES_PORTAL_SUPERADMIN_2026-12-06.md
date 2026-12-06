@@ -242,6 +242,41 @@ todo el repo menos `tests/playground` (roto desde antes de esta sesión): 500 te
 - Punto 4 (probar todo contra un despliegue real, no mockeado) y, después, los puntos 1 y 6 (desplegar el
   frontend del portal cautivo en `infra/`, correr `slice.py portal` contra las VM reales) — sin cambios desde
   la primera versión de este documento.
+- **Nuevo (6/12/2026, bloqueante para el punto 4): el LDAP real de ctrl-1 y ctrl-2 no tiene cargada la base**
+  (ver "Hallazgo: LDAP sin bootstrapear" más abajo) — hay que resolver esto antes de poder probar nada contra
+  LDAP real.
+
+## Hallazgo (6/12/2026): el LDAP real de ctrl-1 y ctrl-2 no tiene cargada la base `dc=example,dc=org`
+
+Al revisar si la vieja entrada de `superadmin01` (la de la v1, ya reemplazada en el repo por la plantilla
+comentada) había llegado a aplicarse en vivo con `ldapadd`, se encontró algo más serio: **no es que esa
+entrada exista y haya que corregirla — es que el directorio LDAP de ctrl-1 y ctrl-2 está vacío, ni siquiera
+tiene creada la base**. Esto es anterior a esta sesión (nada de lo portado hoy lo causó) y no depende de qué
+rama esté activa.
+
+**Evidencia** (contenedor `ldap`, imagen `osixia/openldap:1.5.0`, ver `infra/ctrl/compose.yml`):
+- `sudo docker exec ldap ldapsearch -x -LLL -b "dc=example,dc=org" "(objectClass=*)"` devuelve `No such object
+  (32)` en **ctrl-1 y en ctrl-2** — ni siquiera el objeto raíz de la base existe (no es que esté vacía de
+  usuarios, es que la base misma no se creó).
+- `sudo docker exec ldap ldapsearch -x -LLL -b "" -s base namingContexts` sí devuelve `dc=example,dc=org`: el
+  `slapd` tiene ese sufijo configurado, pero el LDIF de bootstrap (`overlays/r1-ldap/ldif/custom/estructura.ldif`,
+  montado en `/container/service/slapd/assets/config/bootstrap/ldif/custom`) nunca se aplicó.
+- En ctrl-1, `infra/ctrl/ldap-data` (el volumen de datos de OpenLDAP) solo tiene un `README.txt` de 32 bytes,
+  con fecha **27 de noviembre de 2026** — ningún archivo real de base de datos. En ctrl-2 esa carpeta ni
+  siquiera existe en la ruta esperada.
+- `node-ctrl-3` no se pudo revisar directamente: el puerto SSH reenviado (5803, ver `docs/Table_IP_Ports_VNRT.pdf`)
+  no deja entrar (la conexión se cierra o se queda colgada), aunque la VM sí responde `ping` por la red de
+  gestión (192.168.201.3) desde el switch-borde — la VM está viva, el problema es puntual del reenvío SSH o
+  del `sshd` ahí. Queda sin confirmar si ctrl-3 tiene el mismo problema de LDAP, pero con ctrl-1 y ctrl-2 ya
+  iguales no hay razón para pensar que sea distinto.
+
+**Por qué importa:** con la base sin crear, ni el 802.1X (RADIUS contra LDAP) ni el portal cautivo ni el login
+del panel pueden autenticar a NADIE contra el LDAP real en ctrl-1/ctrl-2 ahora mismo — todo lo probado hasta
+hoy fue con tests unitarios (LDAP mockeado), nunca contra el directorio real.
+
+**Pendiente, sin tocar nada en vivo todavía:** preparar y correr (con OK explícito, LDAP en vivo) el `ldapadd`
+de `estructura.ldif` en ctrl-1 — y confirmar antes si esto es intencional (¿nunca se corrió el bootstrap a
+propósito?) o si es un volumen de datos viejo/corrupto que conviene limpiar primero.
 
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 
