@@ -75,7 +75,7 @@ def test_switch_de_confianza_total_no_lleva_tablas_de_rol(pol):
 def test_la_confianza_quita_la_vlan_antes_de_normal(pol):
     # un troncal o un servidor no habla 802.1Q: sin VLAN_POP, NORMAL entrega la trama etiquetada y el destino la descarta
     f = pt.flujos_confianza(pol, S2)[0]
-    assert f["treatment"]["instructions"] == pt._salida(pol)
+    assert f["treatment"]["instructions"] == pt._salida(pol, S2)
     assert {"type": "L2MODIFICATION", "subtype": "VLAN_POP"} in f["treatment"]["instructions"]
     # y el match tiene que exigir "etiquetado, cualquier VLAN" (VlanId.ANY = 4096): sin esto OVS rechaza el
     # pop_vlan con MATCH_INCONSISTENT porque no hay garantia de que el paquete lleve una etiqueta que quitar
@@ -287,14 +287,24 @@ def test_una_tabla_de_cuarentena_distinta_se_respeta(pol):
 # ---- fase E: reenvio: proactivo (docs/DISENO_FASE_E.md) ----
 
 def test_sin_la_bandera_reenvio_sigue_siendo_normal(pol):
-    assert pt._salida(pol) == [{"type": "L2MODIFICATION", "subtype": "VLAN_POP"}, {"type": "OUTPUT", "port": "NORMAL"}]
-    assert pt._normal(pol) == [{"type": "OUTPUT", "port": "NORMAL"}]
+    assert pt._salida(pol, S2) == [{"type": "L2MODIFICATION", "subtype": "VLAN_POP"}, {"type": "OUTPUT", "port": "NORMAL"}]
+    assert pt._normal(pol, S2) == [{"type": "OUTPUT", "port": "NORMAL"}]
 
 
 def test_reenvio_proactivo_cambia_normal_por_goto_tabla_60(pol):
     proactivo = {**pol, "reenvio": "proactivo"}
-    assert pt._salida(proactivo) == [{"type": "L2MODIFICATION", "subtype": "VLAN_POP"}, {"type": "TABLE", "tableId": 60}]
-    assert pt._normal(proactivo) == [{"type": "TABLE", "tableId": 60}]
+    assert pt._salida(proactivo, S2) == [{"type": "L2MODIFICATION", "subtype": "VLAN_POP"}, {"type": "TABLE", "tableId": 60}]
+    assert pt._normal(proactivo, S2) == [{"type": "TABLE", "tableId": 60}]
+
+
+def test_reenvio_por_lista_de_switches_activa_solo_esos(pol):
+    # "core-1,core-2,borde": despliegue por etapas (nucleo/borde primero, sin usuarios; acceso despues)
+    CORE1, ACC1 = "of:00007e3401ecd842", "of:0000e6925d87354b"
+    por_etapas = {**pol, "reenvio": "core-1,core-2,borde"}
+    assert pt._en_tabla_60(por_etapas, CORE1) is True
+    assert pt._en_tabla_60(por_etapas, ACC1) is False
+    assert pt._salida(por_etapas, CORE1)[-1] == {"type": "TABLE", "tableId": 60}
+    assert pt._salida(por_etapas, ACC1)[-1] == {"type": "OUTPUT", "port": "NORMAL"}
 
 
 def test_reenvio_proactivo_no_cambia_ninguna_politica_solo_la_entrega(pol):
