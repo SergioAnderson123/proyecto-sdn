@@ -64,7 +64,11 @@ def test_servicio_sin_catalogo_no_genera_flujo(pol):
 
 def test_switch_de_confianza_total_no_lleva_tablas_de_rol(pol):
     f = pt.flujos_dispositivo(pol, S2)
-    assert len(f) == 1 and f[0]["tableId"] == 0 and f[0]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 4096}]
+    assert len(f) == 2 and f[0]["tableId"] == 0 and f[1]["tableId"] == 0
+    assert f[0]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 4096}]
+    assert f[1]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 65535}]
+    assert {"type": "L2MODIFICATION", "subtype": "VLAN_POP"} in f[0]["treatment"]["instructions"]
+    assert f[1]["treatment"]["instructions"] == [{"type": "OUTPUT", "port": "NORMAL"}]  # sin etiqueta, nada que quitar
     assert f[0]["priority"] == pt.PRIO_CONFIANZA
 
 
@@ -81,8 +85,9 @@ def test_la_confianza_quita_la_vlan_antes_de_normal(pol):
 def test_switch_de_acceso_lleva_puerto_de_confianza_y_las_tablas_de_rol(pol):
     f = pt.flujos_dispositivo(pol, S1)
     confianza = pt.flujos_confianza(pol, S1)
-    assert len(confianza) == 1 and confianza[0]["selector"]["criteria"] == [
-        {"type": "VLAN_VID", "vlanId": 4096}, {"type": "IN_PORT", "port": 4}]
+    assert len(confianza) == 2
+    assert confianza[0]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 4096}, {"type": "IN_PORT", "port": 4}]
+    assert confianza[1]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 65535}, {"type": "IN_PORT", "port": 4}]
     assert {x["tableId"] for x in f} == {0, 10, 20, 40, 50, 99}      # 99 = cuarentena
 
 

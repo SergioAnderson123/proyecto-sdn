@@ -167,17 +167,32 @@ def flujos_confianza(politica: dict, dpid: str) -> List[dict]:
     o el destino recibe la trama etiquetada y la descarta en silencio.
 
     A diferencia de una tabla de rol, aqui no hay un solo vlanId fijo (un core de confianza total ve trafico de TODOS los
-    roles por el mismo puerto/troncal): el match tiene que aceptar cualquier VLAN, pero sigue siendo obligatorio exigir que
-    el paquete lleve alguna, o OVS rechaza el pop_vlan con MATCH_INCONSISTENT igual que si no hubiera match de VLAN. Para
-    eso existe VlanId.ANY (4096 en ONOS): "etiquetado, con cualquier valor", distinto de no exigir nada.
+    roles por el mismo puerto/troncal): el match tiene que aceptar cualquier VLAN. Pero en la practica llega de las dos
+    formas, tenga o no etiqueta: el switch de acceso ya hizo VLAN_POP antes de su propio NORMAL (para que el host destino,
+    si es local, reciba la trama sin 802.1Q), asi que lo que cruza el troncal hacia el core casi siempre llega SIN
+    etiqueta. Por eso hacen falta dos reglas, no una:
+      - con etiqueta (VlanId.ANY = 4096): hay que quitarla antes de NORMAL, o el destino la descarta en silencio.
+      - sin etiqueta (VlanId.UNTAGGED = 65535): no hay nada que quitar; OVS rechaza el pop_vlan con MATCH_INCONSISTENT
+        si el match no garantiza que el paquete lleve una etiqueta (confirmado en los logs de ONOS).
+    Las dos van a la misma prioridad: los selectores son disjuntos (uno exige etiqueta, el otro exige que no la haya),
+    asi que no hay ambiguedad de cual aplica.
     """
-    ANY_VLAN = {"type": "VLAN_VID", "vlanId": 4096}
+    CON_VLAN = {"type": "VLAN_VID", "vlanId": 4096}
+    SIN_VLAN = {"type": "VLAN_VID", "vlanId": 65535}
+    SALIDA_SIN_POP = [{"type": "OUTPUT", "port": "NORMAL"}]
     t = politica["trusted"].get(dpid)
     if not t:
         return []
     if t == "all":
-        return [_base(dpid, 0, PRIO_CONFIANZA, [ANY_VLAN], _SALIDA)]
-    return [_base(dpid, 0, PRIO_CONFIANZA, [ANY_VLAN, {"type": "IN_PORT", "port": int(p)}], _SALIDA) for p in t]
+        return [
+            _base(dpid, 0, PRIO_CONFIANZA, [CON_VLAN], _SALIDA),
+            _base(dpid, 0, PRIO_CONFIANZA, [SIN_VLAN], SALIDA_SIN_POP),
+        ]
+    flujos = []
+    for p in t:
+        flujos.append(_base(dpid, 0, PRIO_CONFIANZA, [CON_VLAN, {"type": "IN_PORT", "port": int(p)}], _SALIDA))
+        flujos.append(_base(dpid, 0, PRIO_CONFIANZA, [SIN_VLAN, {"type": "IN_PORT", "port": int(p)}], SALIDA_SIN_POP))
+    return flujos
 
 
 def flujos_dhcp(dpid: str) -> List[dict]:
