@@ -164,13 +164,20 @@ def flujos_tabla_rol(politica: dict, dpid: str, rol: str, tabla: int) -> List[di
 
 def flujos_confianza(politica: dict, dpid: str) -> List[dict]:
     """Un troncal/servidor no habla 802.1Q: hay que quitar la VLAN antes de NORMAL, igual que en las tablas de rol (_SALIDA),
-    o el destino recibe la trama etiquetada y la descarta en silencio."""
+    o el destino recibe la trama etiquetada y la descarta en silencio.
+
+    A diferencia de una tabla de rol, aqui no hay un solo vlanId fijo (un core de confianza total ve trafico de TODOS los
+    roles por el mismo puerto/troncal): el match tiene que aceptar cualquier VLAN, pero sigue siendo obligatorio exigir que
+    el paquete lleve alguna, o OVS rechaza el pop_vlan con MATCH_INCONSISTENT igual que si no hubiera match de VLAN. Para
+    eso existe VlanId.ANY (4096 en ONOS): "etiquetado, con cualquier valor", distinto de no exigir nada.
+    """
+    ANY_VLAN = {"type": "VLAN_VID", "vlanId": 4096}
     t = politica["trusted"].get(dpid)
     if not t:
         return []
     if t == "all":
-        return [_base(dpid, 0, PRIO_CONFIANZA, [], _SALIDA)]
-    return [_base(dpid, 0, PRIO_CONFIANZA, [{"type": "IN_PORT", "port": int(p)}], _SALIDA) for p in t]
+        return [_base(dpid, 0, PRIO_CONFIANZA, [ANY_VLAN], _SALIDA)]
+    return [_base(dpid, 0, PRIO_CONFIANZA, [ANY_VLAN, {"type": "IN_PORT", "port": int(p)}], _SALIDA) for p in t]
 
 
 def flujos_dhcp(dpid: str) -> List[dict]:

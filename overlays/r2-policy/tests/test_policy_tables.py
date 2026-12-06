@@ -64,7 +64,7 @@ def test_servicio_sin_catalogo_no_genera_flujo(pol):
 
 def test_switch_de_confianza_total_no_lleva_tablas_de_rol(pol):
     f = pt.flujos_dispositivo(pol, S2)
-    assert len(f) == 1 and f[0]["tableId"] == 0 and f[0]["selector"]["criteria"] == []
+    assert len(f) == 1 and f[0]["tableId"] == 0 and f[0]["selector"]["criteria"] == [{"type": "VLAN_VID", "vlanId": 4096}]
     assert f[0]["priority"] == pt.PRIO_CONFIANZA
 
 
@@ -73,12 +73,16 @@ def test_la_confianza_quita_la_vlan_antes_de_normal(pol):
     f = pt.flujos_confianza(pol, S2)[0]
     assert f["treatment"]["instructions"] == pt._SALIDA
     assert {"type": "L2MODIFICATION", "subtype": "VLAN_POP"} in f["treatment"]["instructions"]
+    # y el match tiene que exigir "etiquetado, cualquier VLAN" (VlanId.ANY = 4096): sin esto OVS rechaza el
+    # pop_vlan con MATCH_INCONSISTENT porque no hay garantia de que el paquete lleve una etiqueta que quitar
+    assert {"type": "VLAN_VID", "vlanId": 4096} in f["selector"]["criteria"]
 
 
 def test_switch_de_acceso_lleva_puerto_de_confianza_y_las_tablas_de_rol(pol):
     f = pt.flujos_dispositivo(pol, S1)
     confianza = pt.flujos_confianza(pol, S1)
-    assert len(confianza) == 1 and confianza[0]["selector"]["criteria"] == [{"type": "IN_PORT", "port": 4}]
+    assert len(confianza) == 1 and confianza[0]["selector"]["criteria"] == [
+        {"type": "VLAN_VID", "vlanId": 4096}, {"type": "IN_PORT", "port": 4}]
     assert {x["tableId"] for x in f} == {0, 10, 20, 40, 50, 99}      # 99 = cuarentena
 
 
