@@ -5,9 +5,14 @@ R2: instala en los switches las reglas que deciden QUÉ recursos puede alcanzar 
 El flujo de sesión (prioridad 40001, tabla 0) ya manda el tráfico de un usuario autenticado a la tabla de su rol
 (10 docente, 20 alumno). Este módulo llena esas tablas a partir de `policy.yaml`:
 
-  * tabla de rol : ARP -> NORMAL; por cada servicio permitido, ip_dst + tcp_dst -> NORMAL; el resto, DROP (prioridad 0).
-  * puertos de confianza (servidores, troncales): tabla 0, prioridad 40001 -> NORMAL, para que el tráfico de regreso
+  * tabla de rol : ARP -> salida; por cada servicio permitido, ip_dst + tcp_dst -> salida; el resto, DROP (prioridad 0).
+  * puertos de confianza (servidores, troncales): tabla 0, prioridad 40001 -> salida, para que el tráfico de regreso
     no pase por las tablas de rol ni por el ARP->controlador de R1.
+
+"Salida" (`_salida`/`_normal`) es, por defecto, `OUTPUT NORMAL` (switch L2 clásico: aprende y, si no conoce el destino,
+inunda — ahí vive el riesgo de lazos sin STP). Con `reenvio: proactivo` en policy.yaml (fase E, docs/DISENO_FASE_E.md),
+es `goto_table:60`, donde el vigilante (R2/policy/vigilante.py, portado de proyecto-sdn-t14) ya instaló los flujos
+unicast de un árbol de expansión sobre la topología viva: nunca inunda, así que no puede formar un lazo.
 
 Al salir hacia la red se quita la etiqueta VLAN (VLAN_POP): los hosts no hablan 802.1Q.
 Las funciones `flujos_*` son puras (sin red) para poder probarlas; `sincronizar` las envía a ONOS por REST.
@@ -128,10 +133,24 @@ def _base(dpid: str, tabla: int, prioridad: int, criterios: list, instrucciones:
     }
 
 
-_SALIDA = [
-    {"type": "L2MODIFICATION", "subtype": "VLAN_POP"},
-    {"type": "OUTPUT", "port": "NORMAL"},
-]
+TABLA_PROACTIVA = 60   # fase E (docs/DISENO_FASE_E.md): adonde va el trafico IP permitido en modo "proactivo"
+
+
+def _en_tabla_60(politica: dict) -> bool:
+    return politica.get("reenvio") == "proactivo"
+
+
+def _salida(politica: dict) -> List[dict]:
+    """Tras permitir una trama CON etiqueta: quitarla y, por defecto, NORMAL (switch L2 clasico, el riesgo de lazos
+    vive aqui); con `reenvio: proactivo` en policy.yaml, a la tabla 60, donde el vigilante ya instalo los flujos
+    unicast del arbol de la topologia (nunca inunda)."""
+    destino = {"type": "TABLE", "tableId": TABLA_PROACTIVA} if _en_tabla_60(politica) else {"type": "OUTPUT", "port": "NORMAL"}
+    return [{"type": "L2MODIFICATION", "subtype": "VLAN_POP"}, destino]
+
+
+def _normal(politica: dict) -> List[dict]:
+    """Como `_salida` pero para trafico que ya llega SIN etiqueta (nada que quitar)."""
+    return [{"type": "TABLE", "tableId": TABLA_PROACTIVA}] if _en_tabla_60(politica) else [{"type": "OUTPUT", "port": "NORMAL"}]
 
 
 def flujos_tabla_rol(politica: dict, dpid: str, rol: str, tabla: int) -> List[dict]:
@@ -141,7 +160,7 @@ def flujos_tabla_rol(politica: dict, dpid: str, rol: str, tabla: int) -> List[di
     # VLAN_VID es obligatorio: OVS rechaza pop_vlan (MATCH_INCONSISTENT) si el match no garantiza que el paquete lleva etiqueta.
     # La tabla de un rol coincide con su VLAN (el flujo de sesión hizo push_vlan con ese id).
     vlan = {"type": "VLAN_VID", "vlanId": tabla}
-    flujos = [_base(dpid, tabla, PRIO_ROL, [vlan, {"type": "ETH_TYPE", "ethType": "0x0806"}], _SALIDA)]  # ARP
+    flujos = [_base(dpid, tabla, PRIO_ROL, [vlan, {"type": "ETH_TYPE", "ethType": "0x0806"}], _salida(politica))]  # ARP
     for nombre, ok in sorted(permitidos.items()):
         srv = politica["services"].get(nombre)
         if not ok or not srv:
@@ -152,12 +171,12 @@ def flujos_tabla_rol(politica: dict, dpid: str, rol: str, tabla: int) -> List[di
             {"type": "IP_PROTO", "protocol": 6},
             {"type": "IPV4_DST", "ip": f"{srv['ip']}/32"},
             {"type": "TCP_DST", "tcpPort": int(srv["tcp"])},
-        ], _SALIDA))
+        ], _salida(politica)))
     portal = politica.get("portal")
     if portal:   # con sesión también debe alcanzarse el portal (para ver el estado y cerrar sesión)
         flujos.append(_base(dpid, tabla, PRIO_ROL, [
             vlan, {"type": "ETH_TYPE", "ethType": "0x0800"}, {"type": "IP_PROTO", "protocol": 6},
-            {"type": "IPV4_DST", "ip": f"{portal['ip']}/32"}, {"type": "TCP_DST", "tcpPort": int(portal["puerto"])}], _SALIDA))
+            {"type": "IPV4_DST", "ip": f"{portal['ip']}/32"}, {"type": "TCP_DST", "tcpPort": int(portal["puerto"])}], _salida(politica)))
     flujos.append(_base(dpid, tabla, 0, [], []))   # sin instrucciones = DROP explícito
     return flujos
 
@@ -179,19 +198,18 @@ def flujos_confianza(politica: dict, dpid: str) -> List[dict]:
     """
     CON_VLAN = {"type": "VLAN_VID", "vlanId": 4096}
     SIN_VLAN = {"type": "VLAN_VID", "vlanId": 65535}
-    SALIDA_SIN_POP = [{"type": "OUTPUT", "port": "NORMAL"}]
     t = politica["trusted"].get(dpid)
     if not t:
         return []
     if t == "all":
         return [
-            _base(dpid, 0, PRIO_CONFIANZA, [CON_VLAN], _SALIDA),
-            _base(dpid, 0, PRIO_CONFIANZA, [SIN_VLAN], SALIDA_SIN_POP),
+            _base(dpid, 0, PRIO_CONFIANZA, [CON_VLAN], _salida(politica)),
+            _base(dpid, 0, PRIO_CONFIANZA, [SIN_VLAN], _normal(politica)),
         ]
     flujos = []
     for p in t:
-        flujos.append(_base(dpid, 0, PRIO_CONFIANZA, [CON_VLAN, {"type": "IN_PORT", "port": int(p)}], _SALIDA))
-        flujos.append(_base(dpid, 0, PRIO_CONFIANZA, [SIN_VLAN, {"type": "IN_PORT", "port": int(p)}], SALIDA_SIN_POP))
+        flujos.append(_base(dpid, 0, PRIO_CONFIANZA, [CON_VLAN, {"type": "IN_PORT", "port": int(p)}], _salida(politica)))
+        flujos.append(_base(dpid, 0, PRIO_CONFIANZA, [SIN_VLAN, {"type": "IN_PORT", "port": int(p)}], _normal(politica)))
     return flujos
 
 
@@ -218,12 +236,12 @@ def flujos_cuarentena(politica: dict, dpid: str) -> List[dict]:
         {"type": "L2MODIFICATION", "subtype": "VLAN_PUSH", "ethernetType": "0x8100"},
         {"type": "L2MODIFICATION", "subtype": "VLAN_ID", "vlanId": tabla},
         {"type": "TABLE", "tableId": tabla}]),
-        _base(dpid, tabla, PRIO_ROL, [vlan, {"type": "ETH_TYPE", "ethType": "0x0806"}], _SALIDA)]
+        _base(dpid, tabla, PRIO_ROL, [vlan, {"type": "ETH_TYPE", "ethType": "0x0806"}], _salida(politica))]
     portal = politica.get("portal")
     if portal:
         flujos.append(_base(dpid, tabla, PRIO_ROL, [
             vlan, {"type": "ETH_TYPE", "ethType": "0x0800"}, {"type": "IP_PROTO", "protocol": 6},
-            {"type": "IPV4_DST", "ip": f"{portal['ip']}/32"}, {"type": "TCP_DST", "tcpPort": int(portal["puerto"])}], _SALIDA))
+            {"type": "IPV4_DST", "ip": f"{portal['ip']}/32"}, {"type": "TCP_DST", "tcpPort": int(portal["puerto"])}], _salida(politica)))
     flujos.append(_base(dpid, tabla, 0, [], []))   # sin instrucciones = DROP explícito
     return flujos
 
@@ -239,7 +257,7 @@ def flujos_portal(politica: dict, dpid: str) -> List[dict]:
         return []
     ip, mac, puerto = p["ip"], p["mac"], int(p["puerto"])
     tcp = [{"type": "ETH_TYPE", "ethType": "0x0800"}, {"type": "IP_PROTO", "protocol": 6}]
-    normal = [{"type": "OUTPUT", "port": "NORMAL"}]
+    normal = _normal(politica)
     flujos = []
     # El REST de ONOS 2.7 no sabe emparejar ARP_TPA: se permite el ARP en general (solo resuelve direcciones; no lleva datos).
     # NORMAL lo resuelve; CONTROLLER deja que ONOS aprenda al host (el portal necesita su ubicación).

@@ -75,7 +75,7 @@ def test_switch_de_confianza_total_no_lleva_tablas_de_rol(pol):
 def test_la_confianza_quita_la_vlan_antes_de_normal(pol):
     # un troncal o un servidor no habla 802.1Q: sin VLAN_POP, NORMAL entrega la trama etiquetada y el destino la descarta
     f = pt.flujos_confianza(pol, S2)[0]
-    assert f["treatment"]["instructions"] == pt._SALIDA
+    assert f["treatment"]["instructions"] == pt._salida(pol)
     assert {"type": "L2MODIFICATION", "subtype": "VLAN_POP"} in f["treatment"]["instructions"]
     # y el match tiene que exigir "etiquetado, cualquier VLAN" (VlanId.ANY = 4096): sin esto OVS rechaza el
     # pop_vlan con MATCH_INCONSISTENT porque no hay garantia de que el paquete lleve una etiqueta que quitar
@@ -282,3 +282,47 @@ def test_sin_la_seccion_cuarentena_no_hay_cuarentena(pol):
 def test_una_tabla_de_cuarentena_distinta_se_respeta(pol):
     otra = {**pol, "cuarentena": {"tabla": 77}}
     assert pt.tabla_cuarentena(otra) == 77 and {f["tableId"] for f in pt.flujos_cuarentena(otra, S1)} == {0, 77}
+
+
+# ---- fase E: reenvio: proactivo (docs/DISENO_FASE_E.md) ----
+
+def test_sin_la_bandera_reenvio_sigue_siendo_normal(pol):
+    assert pt._salida(pol) == [{"type": "L2MODIFICATION", "subtype": "VLAN_POP"}, {"type": "OUTPUT", "port": "NORMAL"}]
+    assert pt._normal(pol) == [{"type": "OUTPUT", "port": "NORMAL"}]
+
+
+def test_reenvio_proactivo_cambia_normal_por_goto_tabla_60(pol):
+    proactivo = {**pol, "reenvio": "proactivo"}
+    assert pt._salida(proactivo) == [{"type": "L2MODIFICATION", "subtype": "VLAN_POP"}, {"type": "TABLE", "tableId": 60}]
+    assert pt._normal(proactivo) == [{"type": "TABLE", "tableId": 60}]
+
+
+def test_reenvio_proactivo_no_cambia_ninguna_politica_solo_la_entrega(pol):
+    # mismas coincidencias y mismas prioridades; solo cambia el "a donde" (invariante #2 de DISENO_FASE_E.md)
+    proactivo = {**pol, "reenvio": "proactivo"}
+    for rol, tabla in (("docente", 10), ("alumno", 20), ("soporte", 40), ("invitado", 50)):
+        normales = pt.flujos_tabla_rol(pol, S1, rol, tabla)
+        proactivos = pt.flujos_tabla_rol(proactivo, S1, rol, tabla)
+        assert len(normales) == len(proactivos)
+        for a, b in zip(normales, proactivos):
+            assert a["priority"] == b["priority"] and a["selector"] == b["selector"]
+            assert a["treatment"]["instructions"] == b["treatment"]["instructions"] or {"type": "OUTPUT", "port": "NORMAL"} in a["treatment"]["instructions"]
+
+
+def test_reenvio_proactivo_nunca_inunda(pol):
+    # invariante #1 de DISENO_FASE_E.md: ningun flujo generado en modo proactivo trae NORMAL/FLOOD/ALL
+    proactivo = {**pol, "reenvio": "proactivo"}
+    for dpid in (S1, S2):
+        for f in pt.flujos_dispositivo(proactivo, dpid):
+            for i in f["treatment"]["instructions"]:
+                if i.get("type") == "OUTPUT":
+                    assert i["port"] not in ("NORMAL", "FLOOD", "ALL")
+
+
+def test_reenvio_proactivo_tambien_cubre_confianza_y_portal(pol):
+    proactivo = {**pol, "reenvio": "proactivo"}
+    for f in pt.flujos_confianza(proactivo, S2):
+        assert {"type": "TABLE", "tableId": 60} in f["treatment"]["instructions"]
+    for f in pt.flujos_portal(proactivo, S1):
+        if f["priority"] in (pt.PRIO_PORTAL, pt.PRIO_PORTAL_ARP, pt.PRIO_PORTAL_RETORNO):
+            assert any(i == {"type": "TABLE", "tableId": 60} for i in f["treatment"]["instructions"])
