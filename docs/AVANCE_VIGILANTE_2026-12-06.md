@@ -63,22 +63,78 @@ También existe `plan_capa3.json`: Daniel había avanzado hasta el modo capa 3 (
 `10.0.1.0/24` para acc-1, etc.), no solo el modo L2 básico. Pendiente de decidir si se retoma ese alcance o se
 empieza por L2 nomás.
 
+## Continuación, misma noche: reenvío proactivo activado en los 5 switches
+
+Tras lo de arriba (vigilante en modo solo-avisa, luego con `--aplicar`), se decidió seguir con la activación
+por etapas que quedaba pendiente, con el vigilante corriendo como principal de un solo nodo (ya sin
+`--respaldo-de`, el clúster viejo de 3 nodos no existe más).
+
+### `policy_tables.py`: `reenvio` acepta una lista de switches, no solo `normal`/`proactivo`
+Para poder activar núcleo y borde primero (sin usuarios reales ahí) sin tocar los switches de acceso de una,
+se extendió la bandera `reenvio` de `policy.yaml`/`policy.local.yaml`: además de `normal` y `proactivo`
+(global), ahora acepta una lista separada por comas de nombres cortos de switch (`core-1,core-2,borde`), que
+usan `goto_table:60` solo en esos switches y `OUTPUT NORMAL` en el resto. Pusheado a `redesign/arch-v2`
+(`9e9937e`), con 469 pruebas pasando.
+
+**Por qué así y no activar todo de una:** el propio diseño de `proyecto-sdn-t14` (`DISENO_FASE_E.md §5`)
+recomienda justamente esto — "primero la entrega, después la entrada": validar el reenvío proactivo donde no
+hay sesiones de usuarios reales antes de tocar los switches de acceso, para poder revertir sin impacto si algo
+sale mal.
+
+### Activación por etapas, cada una verificada antes de la siguiente
+1. **`core-1,core-2,borde`**: sin usuarios reales ahí. Verificado sin tormenta midiendo pps real (dos
+   muestras de `GET /onos/v1/statistics/ports/<dpid>` separadas 5 s, no se pudo usar `tasas_puertos.py`
+   directamente porque necesita correr en la switch VM con `ovs-ofctl`/`br0`, y se pudo medir igual de bien
+   por API REST desde ctrl-2): 0.0–0.4 pps en los tres switches.
+2. **`acc-1`**: aquí sí hay una sesión real activa (`profesor01`, autenticado desde hacía +16 h). Verificado
+   sin tormenta (0.0–0.8 pps).
+3. **`acc-2`**: aquí está la sesión real de `alumno01` (autenticado desde hacía +17 h) — se encontró que
+   estaba en `acc-2`, no en `acc-1` como se esperaba al principio; siempre conviene revisar
+   `GET /onos/aaa/app/users` antes de asumir qué sesión está en qué switch. Verificado sin tormenta
+   (0.0–1.6 pps).
+
+Con esto, `reenvio: core-1,core-2,borde,acc-1,acc-2` cubre los 5 switches del slice.
+
+### Hallazgo: `/onos/v1/hosts` puede tener ubicaciones obsoletas
+Al verificar el escenario de `alumno01`, ONOS reportaba el servidor (10.0.0.10 / 10.0.0.40) en `acc-1` puerto
+2 — pero el mapa real de enlaces (`/onos/v1/links`) muestra que ese puerto es un trunk hacia `core-1`, no un
+puerto de host. El servidor real está en **`core-1`, puerto 5** (host directo). Para cualquier diagnóstico
+futuro, cruzar siempre `/onos/v1/hosts` con `/onos/v1/links` antes de confiar en una ubicación de host.
+
+### Efecto colateral real: los restart de `policy_mapper` tumban sesiones activas
+`policy_mapper.py` purga a propósito, en cada arranque (`purgar_sesiones_huerfanas`), los flujos de sesión que
+ya no recuerda en memoria — es una medida de seguridad, no un bug. Cada uno de los `docker restart
+policy_mapper` de hoy (para aplicar el código nuevo y cada paso del `reenvio`) tumbó las sesiones activas de
+`alumno01` y `profesor01`, que llevaban más de 16 h autenticados. **Importante para la próxima vez:** si hay
+que reiniciar `policy_mapper` con sesiones reales en curso, avisar que habrá que reautenticar después.
+
+### Prueba real, end-to-end, con el escenario original
+Se localizó el host real de `alumno01` (`h2-alumno`) y se forzó su reautenticación. El agente 802.1X de estos
+hosts de prueba (`R1/agente_802_1x/agente.py`) no reautentica solo ni con un restart del servicio ni con
+`ip link down/up` — este despliegue está en modo "login manual desde la interfaz web". Se disparó el login
+directamente por su API local: `POST http://127.0.0.1:8080/api/conectar` con body `{"usuario":"alumno01"}`
+(y `/api/desconectar` para cerrar), lo que completó un EAP-TLS real.
+
+Con la sesión fresca y reenvío proactivo activo en los 5 switches:
+- `curl http://10.0.0.40:8001/` (virtual_library) → **HTTP 200**.
+- `curl http://10.0.0.50:8101/` (grade_system) → **sin conexión**.
+
+Exactamente el comportamiento esperado: el alumno llega a la biblioteca virtual y no al sistema de notas, ya
+con el reenvío proactivo reemplazando a `OUTPUT NORMAL` en toda la red.
+
 ## Dónde queda la red ahora (fin del día)
-- `reenvio` sigue en `normal`: el comportamiento para los usuarios no cambió nada hoy.
-- ONOS ve la topología completa (14 enlaces, conexa) — esto es una mejora real incluso sin activar el vigilante.
-- El vigilante sigue **detenido**, tal como lo dejó el equipo el 16 de noviembre. No se activó nada de reenvío
-  proactivo todavía.
-- Todo el código está commiteado y pusheado a `redesign/arch-v2` (`d5bc317`, HEAD).
+- **`reenvio: core-1,core-2,borde,acc-1,acc-2`** — reenvío proactivo activo en los 5 switches del slice,
+  verificado sin tormenta en cada etapa y con una prueba real end-to-end (sección de arriba).
+- ONOS ve la topología completa (14 enlaces, conexa).
+- El vigilante corre como principal de un solo nodo, con `--aplicar` activo.
+- Todo el código está commiteado y pusheado a `redesign/arch-v2` (`9e9937e`, HEAD al cierre de hoy).
 
 ## Para la próxima sesión
-1. Actualizar los archivos en `/opt/vigilante` de `ctrl-2` con la versión portada hoy (tiene el fix de LLDP y usa
-   `TABLA_PROACTIVA=60` consistente con el `policy_tables.py` ya desplegado).
-2. Editar `/etc/systemd/system/vigilante.service`: quitar `--respaldo-de` (ya no hay clúster de 3 nodos; esta
-   instancia es la única, actúa como principal) y apuntar `--onos` solo a `http://localhost:8181`.
-3. Arrancar el servicio **sin `--aplicar`** primero (modo solo-avisa) y revisar el log / `GET :8099/estado`
-   antes de dejarlo tocar flujos.
-4. Decidir con el equipo (Daniel incluido) si se retoma el modo capa 3 (`plan_capa3.json` ya existe) o se
-   empieza solo con el modo L2 (`reenvio: proactivo` sin `--subredes`) y se escala después.
-5. Activar `reenvio: proactivo` por etapas, con `tasas_puertos.py` como freno en cada paso (igual que el orden
-   original de t14): núcleo/borde primero (sin usuarios) → `sw-acc-1` con una prueba real → `sw-acc-2` → global.
-6. Volver a probar el escenario original pedido: `alumno01` llega a `virtual_library` pero no a `grade_system`.
+1. Considerar pasar `reenvio` a `proactivo` (global, sin lista) ya que los 5 switches están cubiertos, o
+   dejarlo como lista explícita (más legible, no cambia nada funcionalmente).
+2. Decidir con el equipo (Daniel incluido) si se retoma el modo capa 3 (`plan_capa3.json` ya existe) o se
+   sigue solo con el modo L2.
+3. Mantener `/opt/vigilante` en ctrl-2 sincronizado con el repo (el código de ahí no afecta el comportamiento
+   de `reenvio`, pero conviene no dejarlo desfasado).
+4. Si se reinicia `policy_mapper` con sesiones reales de gente en curso (no solo los hosts de prueba h1-h4),
+   avisar que tocará reautenticar esos equipos.
