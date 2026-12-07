@@ -48,12 +48,19 @@ def _huella(datos: bytes) -> str:
     return hashlib.sha256(datos).hexdigest()
 
 
-def leer_copias(carpeta: str) -> Dict[str, List[dict]]:
+def fuentes_con_datos(carpeta: str) -> List[str]:
+    """Las fuentes que tienen al menos un archivo (el repo siempre). Con un solo controlador, ctrl-1 y ctrl-3 quedan fuera en vez de figurar como «faltan». Si no hay ninguna con datos, todas."""
+    con = [f for f in FUENTES if f == "repo" or any(os.path.isfile(os.path.join(carpeta, f, a["id"])) for a in ARCHIVOS)]
+    return con if len(con) > 1 else list(FUENTES)
+
+
+def leer_copias(carpeta: str, fuentes: Optional[List[str]] = None) -> Dict[str, List[dict]]:
     """{id de archivo: [copia]} con la copia de cada fuente; una fuente sin ese archivo figura con `existe: False`."""
+    fuentes = fuentes or FUENTES
     salida = {}
     for a in ARCHIVOS:
         copias = []
-        for fuente in FUENTES:
+        for fuente in fuentes:
             ruta = os.path.join(carpeta, fuente, a["id"])
             if os.path.isfile(ruta):
                 with open(ruta, "rb") as f:
@@ -161,8 +168,9 @@ def _politica(carpeta: str) -> dict:
 
 
 def exportar(carpeta: str, ahora: Optional[float] = None) -> dict:
-    copias = leer_copias(carpeta)
-    return {"version": 1, "generado": ahora if ahora is not None else time.time(), "fuentes": FUENTES, "archivos": [describir(a, copias[a["id"]]) for a in ARCHIVOS], "politica": _politica(carpeta)}
+    fuentes = fuentes_con_datos(carpeta)
+    copias = leer_copias(carpeta, fuentes)
+    return {"version": 1, "generado": ahora if ahora is not None else time.time(), "fuentes": fuentes, "archivos": [describir(a, copias[a["id"]]) for a in ARCHIVOS], "politica": _politica(carpeta)}
 
 
 def main(argv=None) -> int:

@@ -232,3 +232,15 @@ def test_si_la_unidad_difiere_en_otra_cosa_si_diverge_aunque_tambien_cambie_resp
 def test_copias_con_los_mismos_bytes_no_llevan_nota(carpeta):
     a = por_id(ex.exportar(carpeta))
     assert a["policy.yaml"]["nota"] is None and a["plan_capa3.json"]["nota"] is None
+
+
+def test_con_un_solo_controlador_ctrl_1_y_ctrl_3_no_figuran_como_faltantes(tmp_path):
+    """Sin clúster: las fuentes sin ningún archivo (ctrl-1, ctrl-3) se omiten en vez de mostrarse como «faltan»."""
+    for fuente in ("repo", "ctrl-1", "ctrl-2", "ctrl-3"):
+        (tmp_path / fuente).mkdir()
+    (tmp_path / "repo" / "policy.yaml").write_text("roles: {}\n")
+    (tmp_path / "ctrl-2" / "policy.yaml").write_text("roles: {}\n")
+    assert ex.fuentes_con_datos(str(tmp_path)) == ["repo", "ctrl-2"]
+    res = ex.exportar(str(tmp_path))
+    assert res["fuentes"] == ["repo", "ctrl-2"]
+    assert all("ctrl-1" not in a["faltan"] and "ctrl-3" not in a["faltan"] for a in res["archivos"])
