@@ -83,7 +83,7 @@ PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh --limit node-ctrl-2 -e rol=
 ## 6 bis. Panel de la red (solo lectura, por túnel)
 El panel v1 de `R2/panel` corre en el server (`panel-red`, escucha en `127.0.0.1:8480`). Con ctrl-2 único los playbooks ya traen los valores por defecto (mapper `192.168.201.2:5000`, vigilante `ctrl2`, un nodo de ONOS):
 ```bash
-PLAYBOOK=panel_instalar.yml ./lanzar.sh
+PLAYBOOK=panel_instalar.yml ./lanzar.sh -e escuchar=0.0.0.0     # 0.0.0.0: sirve al túnel de lectura (127.0.0.1) y al superadmin (10.0.0.50); solo 127.0.0.1 = solo el túnel; solo 10.0.0.50 = solo el superadmin
 git clone --branch redesign/arch-v2 --single-branch https://github.com/SergioAnderson123/proyecto-sdn.git ~/proyecto-sdn-redesign     # una vez en el borde; luego git pull
 PLAYBOOK=panel_config.yml ./lanzar.sh -e carpeta_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy -e codigo_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy
 ```
@@ -102,6 +102,8 @@ Identidad de EQUIPO (no de persona) con su MAC, su certificado y su suplicante, 
    `PLAYBOOK=110_superadmin_equipo.yml ./lanzar.sh -e sa_host=h2-alumno -e sa_mac=02:5a:d0:00:00:02 -e accion=preparar -e confirmar=true` y luego igual con `-e accion=arrancar -e confirmar=true` (la IP se pide por DHCP solo si el 802.1X termina bien; si no, para y borra el namespace). `accion=estado` es de solo lectura; `parar` y `quitar` lo deshacen y liberan la IP.
 6. **Panel** (visible solo para el superadmin, sin contraseña): `PLAYBOOK=panel_instalar.yml ./lanzar.sh -e escuchar=10.0.0.50`; sin ese `-e` solo se ve por el túnel de lectura. Comprobar desde el namespace: `sudo ip netns exec sa nc -zv -w 3 10.0.0.50 8480` (llega) y desde h1 o h2 (no llega: `timed out`).
 Esperado: `/sessions` muestra `superadmin01@example.org` con VLAN 45 y rol Superadmin; las sesiones de `alumno01` y `profesor01` no cambian.
+**Verlo en el navegador como superadmin:** el panel decide por la IP de origen, así que las peticiones tienen que salir del namespace. Copiar `files/proxy_superadmin.py` a h2 (`scp ... ubuntu@192.168.201.22:/tmp/`), arrancarlo (`sudo python3 /tmp/proxy_superadmin.py`, escucha en `127.0.0.1:8490`) y abrir desde el PC `ssh -L 8490:127.0.0.1:8490 -p 5822 ubuntu@10.20.11.14` y `http://localhost:8490`. El panel v1 es solo lectura también para el superadmin.
+**Certificado:** si `emitir_cliente_nuevo.sh` dice que ya existe uno válido y no están los archivos, se revoca la entrada (`openssl ca -revoke <serie>.pem -keyfile ca.key -cert ca.pem -config ca.cnf -passin pass:whatever`) y se emite otro; luego se actualizan `index.txt`, `serial` y el `.pem` público en el repo. Antes de `git pull` en el borde hay que descartar los cambios locales de `index.txt`.
 Marcha atrás: `110 ... -e accion=quitar`, quitar la entrada y el grupo del LDAP (`ldapdelete`) y, si hiciera falta, recrear RADIUS con la versión anterior del archivo.
 
 ## 7. Verificación (resultados esperados)
@@ -119,6 +121,8 @@ Marcha atrás: `110 ... -e accion=quitar`, quitar la entrada y el grupo del LDAP
 Lectura de `nc`: `refused` o `succeeded` = llegó (permitido); `timed out` = la red lo descartó (denegado).
 
 ## 8. Trampas conocidas
+- `dhclient` en un namespace no puede escribir su pid ni sus leases en `/run/r1-superadmin` (AppArmor): usa `/run/dhclient-sa.pid` y `/var/lib/dhcp/dhclient-sa.leases`.
+- El panel v1 compara con el `policy_tables` del clon del borde si no se le pasa `-e carpeta_politica=...` (otra rama): sale «faltan» y «sobran» falsos.
 - `docker logs onos` devuelve días de log y se cuelga: usar la API de ONOS (`/onos/v1/...`) o `docker logs --tail N` solo en el mapper.
 - Dos `ssh` con contraseña en una tubería se pisan: pasar por un archivo temporal (`scp`).
 - La consola Karaf (`ssh -p 8101`) puede dar «host key changed» tras recrear ONOS (es esperable; los playbooks usan `StrictHostKeyChecking=no`).

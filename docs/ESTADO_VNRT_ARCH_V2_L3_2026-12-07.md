@@ -205,3 +205,31 @@ Todo con mediciones de pps (siempre por debajo de 4 pps por puerto) y con OK pas
 3. Portar los playbooks de despliegue y el agente 802.1X al layout de arch-v2, o fijar un procedimiento único.
 4. Decidir R5 en este despliegue y comprobar que sus reglas usan la tabla 60.
 5. Prueba de reinicio del server (persistencia de netplan) y del vigilante (`vigilante-capa3` está habilitado).
+
+## 11. Panel y superadmin (7-dic, noche): hecho y validado
+
+| Qué | Resultado |
+|---|---|
+| Panel v1 de solo lectura (`R2/panel`, servicio `panel-red` en el server) | Reinstalado para ctrl-2 único: mapper `192.168.201.2:5000`, vigilante `ctrl2`, un nodo de ONOS; se quitó de la pantalla lo del clúster (tabla y tarjeta de nodos, pestaña «Vistas de ONOS»). Resumen: 5/5 switches, mapper «listo», 0 avisos. |
+| Comparación de flujos | «coinciden N; faltan 0 y sobran 0» en los cinco switches. Hicieron falta tres arreglos del panel: calcular lo esperado con el `policy_tables` que corre el mapper (`PANEL_CODIGO_POLITICA`, el clon del borde es de otra rama), tolerar que falte `httpx` en el borde y tratar la VLAN «sin etiqueta» escrita como `65535` (política) y `-1` (ONOS) como lo mismo; las tablas de rol se muestran con un switch de acceso real. En los cores se retiraron 14 flujos sobrantes de R2 (DHCP, cuarentena y descartes de las tablas 10 a 99) que quedaban de cuando llevaban tablas completas. |
+| Superadmin (equipo `superadmin01`, opción A) | Un namespace `sa` con macvlan sobre `ens4` de **h2** (MAC `02:5a:d0:00:00:02`, sw-acc-2 puerto 1): EAP-TLS correcto, sesión `Superadmin`, VLAN 45; no toca al agente ni a la sesión de `alumno01`. La IP la da el **DHCP** (`campus-dhcp`) tras el 802.1X (`10.0.2.101`); no hay entrada en `hosts_fijos`. |
+| Certificado | Serie **0A** (el 09 de la emisión del 24-nov se revocó: su clave privada se había perdido). Archivos en el borde en `/home/ubuntu/superadmin-certs` (fuera del repo, clave aleatoria); la base pública de la CA está en el repo (`index.txt`, `serial`, `0A.pem`). |
+| LDAP y RADIUS | `uid=superadmin01` (MAC, `of:0000766a0c84c741`, puerto 1) y grupo `cn=superadmin` cargados en ctrl-2; la rama `superadmin` de RADIUS estaba solo en topologia14 y se portó a `apps/radius` de arch-v2 (imagen reconstruida; `alumno01` y `profesor01` reautenticaron sin problema). |
+| Control de acceso al panel | Con el panel escuchando en `0.0.0.0:8480`: desde el namespace del superadmin `HTTP 200`; desde h2 (alumno) y h1 (docente) `timed out` (la red lo descarta: solo el superadmin tiene `admin_panel` en `10.0.0.50:8480`). |
+
+### Cómo ver el panel
+- **Solo lectura (emergencia, sin identidad):** en el PC `ssh -L 8480:127.0.0.1:8480 -p 5823 ubuntu@10.20.11.14` y `http://localhost:8480` (aparece «conexión local (emergencia, solo lectura)»).
+- **Como superadmin:** el navegador del PC no es el superadmin, lo es el namespace de h2; hay que salir desde allí. `R1/deploy/topologia14/files/proxy_superadmin.py` (sin paquetes, `os.setns` de Python 3.12, solo loopback) se copia a h2 y se arranca con `sudo python3 /tmp/proxy_superadmin.py`; en el PC `ssh -L 8490:127.0.0.1:8490 -p 5822 ubuntu@10.20.11.14` y `http://localhost:8490`. El panel lo ve con la IP y la sesión del superadmin. Ctrl+C cierra el puente; mientras esté abierto, quien tenga terminal en h2 puede usarlo como superadmin (ya podía entrar al namespace siendo root).
+- **Interfaces de los hosts:** h1 `-L 8081:127.0.0.1:8080 -p 5821` y h2 `-L 8082:127.0.0.1:8080 -p 5822` (login manual de `profesor01` y `alumno01`).
+- Aviso: el panel v1 es **solo lectura** también para el superadmin. Las excepciones por cuenta se editan en el panel de arch-v2 (`/panel/ui` del mapper, login LDAP con usuario y clave del grupo `superadmin`); falta fijar una clave conocida para `superadmin01` (la cargada es aleatoria).
+
+### Para recordar
+- `policy.yaml` figura «una sola copia» y `hosts_fijos_capa3.json` puede divergir hasta reinstalar el vigilante (68); es esperado.
+- `dhclient` no puede escribir en `/run/r1-superadmin` por AppArmor: sus archivos van a `/run/dhclient-sa.pid` y `/var/lib/dhcp/` (corregido en `110_superadmin_equipo.yml`; la IP se libera con `-e accion=parar`). El equipo arrancado antes de ese arreglo no tiene pid; reiniciarlo con `parar` y `arrancar` lo regulariza.
+
+### Pendiente (actualizado)
+1. Probar `110_superadmin_equipo.yml -e accion=parar` y `arrancar` con el arreglo de `dhclient`.
+2. Panel con edición de arch-v2: fijar una clave conocida para `superadmin01` (`ldappasswd`) y validar excepciones por cuenta en vivo.
+3. Portal cautivo (invitado y ascenso de alumno a docente): comprobar que el portal del server apunta al mapper de ctrl-2 y probarlo con navegador.
+4. Reinicio de ONOS (reinstalar las apps) y del server (netplan) sin probar.
+5. Portar los playbooks y el agente 802.1X al layout de arch-v2, o mantener el procedimiento documentado; R5 queda fuera.
