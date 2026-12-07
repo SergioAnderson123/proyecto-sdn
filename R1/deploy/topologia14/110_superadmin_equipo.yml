@@ -13,7 +13,7 @@
 #   2. el mapper desplegado con el rol (policy.yaml con `superadmin`, tabla 45) y `admin_panel` con la IP del server en policy.local.yaml de cada replica;
 #   3. LDAP: el grupo `superadmin` y la entrada superadmin01 con MAC = sa_mac, switch of:0000e6925d87354b y puerto 1; y RADIUS con la rama `superadmin`.
 #
-# EN H2 (ctrl-2 unico, arch-v2): -e sa_host=h2-alumno -e sa_mac=02:5a:d0:00:00:02 -e sa_ip=10.0.2.220/24 -e sa_gw=10.0.2.254  (LDAP: overlays/r1-ldap/ldif/alta_superadmin_h2.ldif; switch of:0000766a0c84c741, puerto 1)
+# EN H2 (ctrl-2 unico, arch-v2): -e sa_host=h2-alumno -e sa_mac=02:5a:d0:00:00:02   (la IP la da el DHCP tras el 802.1X; IP fija con -e sa_dhcp=false -e sa_ip=10.0.2.220/24 -e sa_gw=10.0.2.254)  (LDAP: overlays/r1-ldap/ldif/alta_superadmin_h2.ldif; switch of:0000766a0c84c741, puerto 1)
 # POR QUE LA IP VA DESPUES DEL EAP: el puerto 1 manda el ARP de un equipo SIN sesion al controlador (fallback MAB, prioridad 40004). Un ARP o un gratuito antes de autenticar haria que el
 # mapper lo tratara como un dispositivo sin 802.1X y lo admitiera como hijo de h1. Por eso la interfaz sube sin IP y sin IPv6, y la IP se pone solo cuando el 802.1X termino bien.
 # El certificado vive en /etc/r1-superadmin (0700, solo root), NO en /home/ubuntu/supp: hosts.yml borra de ahi los certificados que no son de las identidades del host.
@@ -30,6 +30,7 @@
     sa_mac: "02:5a:d0:00:00:01"
     sa_ip: "10.0.1.220/24"
     sa_gw: "10.0.1.254"
+    sa_dhcp: true                      # true: la IP la da el DHCP (campus-dhcp) DESPUES del 802.1X; false: la IP fija sa_ip/sa_gw
     sa_dir: /etc/r1-superadmin
     sa_ctrl: /run/r1-superadmin
     sa_iface: "{{ iface | default('ens4') }}"
@@ -65,7 +66,8 @@
           echo "archivos en {{ sa_dir }}: $(ls {{ sa_dir }} 2>&1 | tr '\n' ' ')"
           ip netns exec {{ sa_ns }} ip -br addr 2>&1 | sed 's/^/  ns: /'
           wpa_cli -p {{ sa_ctrl }} -i {{ sa_if }} status 2>&1 | grep -E "PAE state|EAP state|address|identity" | sed 's/^/  wpa: /'
-          echo "agente de h1 (no se toca): $(systemctl is-active r1-agente 2>&1); filtro EAPOL: $(systemctl is-active r1-eapol-bcast 2>&1)"
+          echo "agente del host (no se toca): $(systemctl is-active r1-agente 2>&1); filtro EAPOL: $(systemctl is-active r1-eapol-bcast 2>&1)"
+          echo "dhclient: $(command -v dhclient || echo AUSENTE) | macvlan: $(lsmod | grep -c macvlan) | wpa_supplicant: $(command -v wpa_supplicant || echo AUSENTE)"
       register: estado
 
     - name: Mostrar el estado
@@ -233,12 +235,20 @@
               ansible.builtin.fail:
                 msg: "El equipo superadmin NO autentico. Se paro y se borro el namespace. Mirar /events del mapper y los logs de RADIUS."
 
-        - name: Autentico, ahora si la IP y la ruta dentro del namespace
+        - name: Autentico, ahora si la IP y la ruta dentro del namespace (DHCP por defecto; IP fija con -e sa_dhcp=false)
           ansible.builtin.shell:
             executable: /bin/bash
             cmd: |
-              ip netns exec {{ sa_ns }} ip addr replace {{ sa_ip }} dev {{ sa_if }}
-              ip netns exec {{ sa_ns }} ip route replace default via {{ sa_gw }}
+              if [ "{{ sa_dhcp | bool | lower }}" = "true" ]; then
+                # el namespace lleva SU resolv.conf (ip netns exec monta /etc/netns/<ns>/*): dhclient no pisa el del host
+                mkdir -p /etc/netns/{{ sa_ns }} && cp -L /etc/resolv.conf /etc/netns/{{ sa_ns }}/resolv.conf
+                ip netns exec {{ sa_ns }} dhclient -1 -v -pf {{ sa_ctrl }}/dhclient.pid -lf {{ sa_ctrl }}/dhclient.leases {{ sa_if }} 2>&1 | tail -4
+                sleep 2
+                ip netns exec {{ sa_ns }} ip route
+              else
+                ip netns exec {{ sa_ns }} ip addr replace {{ sa_ip }} dev {{ sa_if }}
+                ip netns exec {{ sa_ns }} ip route replace default via {{ sa_gw }}
+              fi
               ip netns exec {{ sa_ns }} ip -br addr show {{ sa_if }}
           register: ip_puesta
 
@@ -273,6 +283,19 @@
         - name: Resultado del aviso
           ansible.builtin.debug:
             msg: "{{ aviso.stdout | default('sin respuesta') }}"
+
+        - name: Liberar la IP del DHCP y parar su cliente (si lo hay)
+          ansible.builtin.shell:
+            executable: /bin/bash
+            cmd: |
+              if [ -f {{ sa_ctrl }}/dhclient.pid ]; then
+                ip netns exec {{ sa_ns }} dhclient -r -pf {{ sa_ctrl }}/dhclient.pid -lf {{ sa_ctrl }}/dhclient.leases {{ sa_if }} 2>&1 | tail -2
+                kill "$(cat {{ sa_ctrl }}/dhclient.pid)" 2>/dev/null || true
+                rm -f {{ sa_ctrl }}/dhclient.pid {{ sa_ctrl }}/dhclient.leases
+              fi
+              rm -rf /etc/netns/{{ sa_ns }}
+          changed_when: false
+          failed_when: false
 
         - name: Parar el suplicante y borrar el namespace
           ansible.builtin.systemd:
