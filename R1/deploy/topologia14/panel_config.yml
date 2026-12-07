@@ -37,6 +37,7 @@
         dest: "{{ trabajo }}/repo/{{ item.nombre }}"
         mode: "0600"
       failed_when: false
+      when: item.nombre != 'policy.yaml' or (comparar_policy_repo | default(false) | bool)     # el policy.yaml del clon del borde es el de OTRA rama que el que corre en ctrl-2 (arch-v2): compararlos da un DIVERGE falso; -e comparar_policy_repo=true lo vuelve a comparar
       loop:
         - {origen: R2/policy/policy.yaml, nombre: policy.yaml}
         - {origen: R2/policy/planes/vnrt_topologia14.json, nombre: plan_capa3.json}
