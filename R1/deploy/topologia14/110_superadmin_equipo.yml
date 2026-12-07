@@ -13,11 +13,12 @@
 #   2. el mapper desplegado con el rol (policy.yaml con `superadmin`, tabla 45) y `admin_panel` con la IP del server en policy.local.yaml de cada replica;
 #   3. LDAP: el grupo `superadmin` y la entrada superadmin01 con MAC = sa_mac, switch of:0000e6925d87354b y puerto 1; y RADIUS con la rama `superadmin`.
 #
+# EN H2 (ctrl-2 unico, arch-v2): -e sa_host=h2-alumno -e sa_mac=02:5a:d0:00:00:02 -e sa_ip=10.0.2.220/24 -e sa_gw=10.0.2.254  (LDAP: overlays/r1-ldap/ldif/alta_superadmin_h2.ldif; switch of:0000766a0c84c741, puerto 1)
 # POR QUE LA IP VA DESPUES DEL EAP: el puerto 1 manda el ARP de un equipo SIN sesion al controlador (fallback MAB, prioridad 40004). Un ARP o un gratuito antes de autenticar haria que el
 # mapper lo tratara como un dispositivo sin 802.1X y lo admitiera como hijo de h1. Por eso la interfaz sube sin IP y sin IPv6, y la IP se pone solo cuando el 802.1X termino bien.
 # El certificado vive en /etc/r1-superadmin (0700, solo root), NO en /home/ubuntu/supp: hosts.yml borra de ahi los certificados que no son de las identidades del host.
-- name: Equipo superadmin (namespace y macvlan sobre h1)
-  hosts: h1-profesor
+- name: Equipo superadmin (namespace y macvlan sobre un host de acceso; h1 por defecto, h2 con -e sa_host=h2-alumno)
+  hosts: "{{ sa_host | default('h1-profesor') }}"
   become: true
   gather_facts: false
   vars:
@@ -34,7 +35,9 @@
     sa_iface: "{{ iface | default('ens4') }}"
     cert_origen: /home/ubuntu/superadmin-certs
     ca_origen: "{{ playbook_dir }}/../../radius/raddb/certs/ca.pem"
-    mapper_url_sa: "http://192.168.201.254:5000"
+    mapper_url_sa: "http://192.168.201.2:5000"          # el mapper de ctrl-2 (ya no hay gateway .254)
+    ctrl_token: node-ctrl-2                              # donde esta el .env con AGENTE_TOKEN (ctrl-2 unico)
+    env_token: /home/ubuntu/proyecto-sdn-redesign/infra/ctrl/.env
     espera_eap_s: 40
   tasks:
     - name: Accion conocida
