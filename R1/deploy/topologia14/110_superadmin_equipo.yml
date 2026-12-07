@@ -30,6 +30,8 @@
     sa_mac: "02:5a:d0:00:00:01"
     sa_ip: "10.0.1.220/24"
     sa_gw: "10.0.1.254"
+    sa_dhcp_pid: /run/dhclient-sa.pid            # AppArmor deja a dhclient escribir en /run/dhclient*.pid y /var/lib/dhcp/ (en /run/r1-superadmin daba «Permission denied»)
+    sa_dhcp_leases: /var/lib/dhcp/dhclient-sa.leases
     sa_dhcp: true                      # true: la IP la da el DHCP (campus-dhcp) DESPUES del 802.1X; false: la IP fija sa_ip/sa_gw
     sa_dir: /etc/r1-superadmin
     sa_ctrl: /run/r1-superadmin
@@ -242,7 +244,7 @@
               if [ "{{ sa_dhcp | bool | lower }}" = "true" ]; then
                 # el namespace lleva SU resolv.conf (ip netns exec monta /etc/netns/<ns>/*): dhclient no pisa el del host
                 mkdir -p /etc/netns/{{ sa_ns }} && cp -L /etc/resolv.conf /etc/netns/{{ sa_ns }}/resolv.conf
-                ip netns exec {{ sa_ns }} dhclient -1 -v -pf {{ sa_ctrl }}/dhclient.pid -lf {{ sa_ctrl }}/dhclient.leases {{ sa_if }} 2>&1 | tail -4
+                ip netns exec {{ sa_ns }} dhclient -1 -v -pf {{ sa_dhcp_pid }} -lf {{ sa_dhcp_leases }} {{ sa_if }} 2>&1 | tail -4
                 sleep 2
                 ip netns exec {{ sa_ns }} ip route
               else
@@ -288,10 +290,10 @@
           ansible.builtin.shell:
             executable: /bin/bash
             cmd: |
-              if [ -f {{ sa_ctrl }}/dhclient.pid ]; then
-                ip netns exec {{ sa_ns }} dhclient -r -pf {{ sa_ctrl }}/dhclient.pid -lf {{ sa_ctrl }}/dhclient.leases {{ sa_if }} 2>&1 | tail -2
-                kill "$(cat {{ sa_ctrl }}/dhclient.pid)" 2>/dev/null || true
-                rm -f {{ sa_ctrl }}/dhclient.pid {{ sa_ctrl }}/dhclient.leases
+              if [ -f {{ sa_dhcp_pid }} ]; then
+                ip netns exec {{ sa_ns }} dhclient -r -pf {{ sa_dhcp_pid }} -lf {{ sa_dhcp_leases }} {{ sa_if }} 2>&1 | tail -2
+                kill "$(cat {{ sa_dhcp_pid }})" 2>/dev/null || true
+                rm -f {{ sa_dhcp_pid }} {{ sa_dhcp_leases }}
               fi
               rm -rf /etc/netns/{{ sa_ns }}
           changed_when: false
