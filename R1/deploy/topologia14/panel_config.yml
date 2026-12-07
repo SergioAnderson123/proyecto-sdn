@@ -43,8 +43,8 @@
         - {origen: R2/policy/planes/hosts_fijos_capa3.json, nombre: hosts_fijos_capa3.json}
         - {origen: R5/deploy/prioridades.yaml, nombre: prioridades.yaml}
 
-- name: Recoger lo desplegado en cada controlador
-  hosts: ctrl
+- name: Recoger lo desplegado en el controlador
+  hosts: "{{ controladores | default('node-ctrl-2') }}"      # ctrl-2 unico (sin clúster); -e controladores=ctrl para volver a leer los tres
   become: true
   gather_facts: false
   vars:
