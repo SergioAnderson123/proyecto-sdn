@@ -91,8 +91,16 @@ def hosts_con_ip(plan, hosts: Iterable[dict]) -> List[dict]:
     """Cada host con UNA IP: la primera de las suyas (ONOS entrega `ips`) que caiga en una subred del plan, o su `ip` fija. Sin IP conocida el host no recibe reglas (falla cerrado)."""
     salida = []
     for h in hosts:
-        ip = next((i for i in h.get("ips", []) if plan.subred_de(i)), None) or h.get("ip")
-        salida.append(dict(h, ip=ip))
+        ips = list(h.get("ips", []))
+        if h.get("ip") and h["ip"] not in ips:
+            ips.append(h["ip"])
+        def encaja(i):       # su IP es de la subred que cuelga de ESTE switch y puerto (una concesión vieja de otra subred no lo descarta)
+            s = plan.subred_de(i)
+            return s is not None and h.get("device") == s.dispositivo and h.get("port") is not None and int(h["port"]) in s.puertos
+        ip = next((i for i in ips if encaja(i)), None) or next((i for i in ips if plan.subred_de(i)), None) or h.get("ip")
+        s0 = plan.subred_de(ip) if ip else None
+        propias = [i for i in ips if s0 is not None and plan.subred_de(i) is s0]      # todas las IP del host en esa misma subred (el server tiene varias)
+        salida.append(dict(h, ip=ip, ips_plan=propias or ([ip] if ip else [])))
     return salida
 
 

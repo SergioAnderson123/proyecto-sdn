@@ -197,3 +197,12 @@ def test_el_vigilante_con_copia_arp_reconoce_su_propio_estado_y_no_lo_cambia():
     assert v.ciclo() == "sin cambios"
     v2 = vg.Vigilante(onos, PREF, ACCESO, aplicar=True, log=logs.append, reloj=reloj, monitoreo={}, copiar_arp=False)
     assert v2.ciclo() == "esperando"                                              # apagar la copia es un cambio de difusión: camino lento
+
+
+def test_cargar_hosts_fijos_acepta_varias_ip(tmp_path):
+    import json as _json
+    import hosts_fijos
+    ruta = tmp_path / "fijos.json"
+    ruta.write_text(_json.dumps([{"nombre": "server", "mac": "fa:16:3e:92:d3:e6", "device": "core-1", "port": 5, "ip": "10.0.0.10", "ips": ["10.0.0.40", "10.0.0.50", "10.0.0.10"]}]))
+    [h] = hosts_fijos.cargar(str(ruta))
+    assert h["ips"] == ["10.0.0.10", "10.0.0.40", "10.0.0.50"]       # sin repetir la que ya estaba

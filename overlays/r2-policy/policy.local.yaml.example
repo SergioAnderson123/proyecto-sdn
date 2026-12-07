@@ -1,0 +1,16 @@
+# Politica LOCAL del slice (copiar como policy.local.yaml junto a policy.yaml; NO se versiona). Lo que pongas aqui manda sobre policy.yaml.
+# Estado real de ctrl-2 el 7-dic-2026, con la capa 3 activa. Los dpid son los de plan_arboles.NOMBRES.
+#
+# sw-core-1 y sw-core-2: solo troncales entre switches + el servidor; ningun usuario 802.1X se conecta directo a un core, asi que van
+# totalmente en confianza (sin tablas de rol).
+# Accesos: [2, 3] = los dos uplinks (2 y 3, por el mapa de enlaces de ONOS). Con TODO el reenvio en la tabla 60 (sin OUTPUT NORMAL) confiar en
+# los dos no puede formar lazos, y es necesario: la vuelta de la capa 3 baja por el uplink que dicte el arbol y, sin confianza en ese puerto, se
+# descarta en la tabla 0. Con reenvio NORMAL, en cambio, confiar en los dos uplinks provoco una tormenta (5-dic): no usar [2, 3] sin `reenvio`.
+trusted:
+  "of:00007e3401ecd842": all   # sw-core-1
+  "of:000076f83813d34e": all   # sw-core-2
+  "of:0000e6925d87354b": [2, 3]   # sw-acc-1
+  "of:0000766a0c84c741": [2, 3]   # sw-acc-2
+# Reenvio proactivo (tabla 60) en los cinco switches. Tras cambiar esto hay que BORRAR los flujos viejos de R2 con NORMAL y lanzar POST /policy/sync
+# (ONOS conserva el mismo id cuando solo cambia el tratamiento); ver docs/ESTADO_VNRT_ARCH_V2_L3_2026-12-07.md.
+reenvio: core-1,core-2,borde,acc-1,acc-2

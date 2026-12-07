@@ -263,3 +263,25 @@ def test_los_flujos_de_la_prueba_de_viabilidad_son_inertes():
     for f in flujos + [x for fl in red()[0]["flujos"].values() for x in fl]:
         for i in f["treatment"]["instructions"]:
             assert not (i["type"] == "TABLE" and int(i["tableId"]) == 61)
+
+
+def test_un_host_con_varias_ip_en_su_subred_recibe_una_entrega_por_cada_una():
+    """El server tiene una IP por servicio (10.0.0.10, .40, .50...) en la misma MAC: cada una necesita su regla de entrega, o el servicio queda inalcanzable."""
+    import recalculo as rc
+    srv = dict(SRV, ips=["10.0.0.40", "10.0.0.50"])
+    flujos = l3.flujos_capa3(PLAN, G, rc.hosts_con_ip(PLAN, [srv]), PREF)
+    destinos = {cr["ip"] for f in flujos if f["priority"] == l3.PRIO_ENTREGA
+                for cr in f["selector"]["criteria"] if cr["type"] == "IPV4_DST"}
+    assert destinos == {"10.0.0.10/32", "10.0.0.40/32", "10.0.0.50/32"}
+
+
+def test_una_ip_vieja_de_otra_subred_no_descarta_al_host_ni_genera_entregas_fantasma():
+    """ONOS puede listar la concesión anterior (otra subred) antes que la actual: se elige la IP que encaja con el switch y puerto del host y la otra se ignora."""
+    import recalculo as rc
+    h = {"mac": "aa:00:00:00:02:01", "device": A2, "port": 1, "ips": ["10.0.0.192", "10.0.2.101"]}
+    [con_ip] = rc.hosts_con_ip(PLAN, [h])
+    assert con_ip["ip"] == "10.0.2.101"
+    flujos = l3.flujos_capa3(PLAN, G, [con_ip], PREF)
+    destinos = {cr["ip"] for f in flujos if f["priority"] == l3.PRIO_ENTREGA
+                for cr in f["selector"]["criteria"] if cr["type"] == "IPV4_DST"}
+    assert destinos == {"10.0.2.101/32"}

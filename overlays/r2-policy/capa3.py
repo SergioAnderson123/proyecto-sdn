@@ -206,10 +206,12 @@ def _flujos_de_subred(plan: Plan, s: Subred, hosts: List[dict], copiar_arp: bool
     for h in hosts:
         mac = h["mac"].upper()
         flujos.append(fp._base(d, tabla, PRIO_L2_LOCAL, [{"type": "ETH_DST", "mac": mac}], [_salida(h["port"])]))
-        flujos.append(fp._base(d, tabla, PRIO_ENTREGA, [
-            {"type": "ETH_TYPE", "ethType": "0x0800"}, {"type": "ETH_DST", "mac": gw}, {"type": "IPV4_DST", "ip": f"{h['ip']}/32"}], [
-            {"type": "L2MODIFICATION", "subtype": "ETH_SRC", "mac": gw}, {"type": "L2MODIFICATION", "subtype": "ETH_DST", "mac": mac},
-            _dec_ttl(), _salida(h["port"])]))
+        propias = [i for i in h.get("ips_plan", [h["ip"]]) if plan.subred_de(i) is s and ipaddress.ip_address(i) != s.gateway] or [h["ip"]]
+        for ip in dict.fromkeys(propias):                                   # una entrega por IP (un host puede tener varias: el server, una por servicio)
+            flujos.append(fp._base(d, tabla, PRIO_ENTREGA, [
+                {"type": "ETH_TYPE", "ethType": "0x0800"}, {"type": "ETH_DST", "mac": gw}, {"type": "IPV4_DST", "ip": f"{ip}/32"}], [
+                {"type": "L2MODIFICATION", "subtype": "ETH_SRC", "mac": gw}, {"type": "L2MODIFICATION", "subtype": "ETH_DST", "mac": mac},
+                _dec_ttl(), _salida(h["port"])]))
     return flujos
 
 

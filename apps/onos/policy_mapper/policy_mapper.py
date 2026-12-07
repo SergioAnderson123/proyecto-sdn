@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 import eventos
 import excepciones
+import intentos
 import policy_tables
 import portal_auth
 from session_manager import ActiveSession, session_store
@@ -111,6 +112,7 @@ async def _iniciar_sincronizacion() -> None:
         print(f"  [R2 SESIONES] {n} flujo(s) de sesión huérfanos eliminados al arrancar; los usuarios deben autenticar de nuevo")
     asyncio.create_task(_sincronizar_periodico())
     asyncio.create_task(_expirar_sesiones_portal())
+    asyncio.create_task(_vigilar_puertos_de_sesion())
 
 
 class Revocacion(BaseModel):
@@ -168,10 +170,95 @@ async def logout_del_agente(r: LogoutAgente, x_agente_token: str = Header(defaul
     return {"status": "cerrada", "usuario": sesion.username}
 
 
+# ---------------------------------------------------------------------------
+# Sesiones de equipos que ya no estan: apagado forzado o enlace caido. Una sesion es permanente (flujo 40001 sin plazo), asi que sin esto quedaria
+# viva para siempre y el rol seguiria abierto en ese puerto. Dos mecanismos: (1) el sondeo de presencia de la app DHCP de ONOS avisa por
+# /sessions/ausente cuando un equipo deja de contestar el ARP; (2) este proceso mira los puertos de las sesiones y cierra las de un puerto sin enlace.
+# ---------------------------------------------------------------------------
+PRESENCIA_TOKEN = os.getenv("PRESENCIA_TOKEN", "")
+PUERTO_CAIDO_VECES = int(os.getenv("PUERTO_CAIDO_VECES", "2"))            # lecturas seguidas con el puerto sin enlace antes de cerrar (evita un parpadeo)
+PUERTO_REVISION_SEG = int(os.getenv("PUERTO_REVISION_SEG", "5"))
+_puerto_caido_veces: dict = {}                                            # mac -> lecturas seguidas con el puerto sin enlace
+
+
+async def _cerrar_por_ausencia(mac: str, motivo: str) -> dict:
+    """Cierra la sesion de un equipo ausente (cualquier metodo, tambien un ascenso: no se restaura el rol base de quien ya no esta). Sin lista negra."""
+    sesion = session_store.remove_session(mac)
+    _puerto_caido_veces.pop(mac, None)
+    if not sesion:
+        return {"status": "sin_sesion"}
+    await _borrar_flujos_sesion(sesion)
+    print(f"\n[<<< AUSENTE] Sesión de {sesion.username} ({mac}) cerrada: {motivo}; flujo {sesion.flow_id} eliminado de {sesion.dpid}")
+    eventos.registrar("logout", sesion.username, mac, sesion.dpid, sesion.port, f"Equipo ausente ({motivo}): flujo de sesión eliminado", sesion.rol)
+    return {"status": "cerrada", "usuario": sesion.username}
+
+
+class EquipoAusente(BaseModel):
+    mac: str
+    motivo: str = "sin respuesta al sondeo"
+
+
+@app.post("/sessions/ausente")
+async def equipo_ausente(r: EquipoAusente, x_presencia_token: str = Header(default="")):
+    """La app DHCP de ONOS comprobo (ARP) que el equipo ya no esta: se cierra su sesion y su flujo 40001. Clave propia (PRESENCIA_TOKEN), distinta de la de
+    los agentes de los hosts: quien controla un host no debe poder cerrar la sesion de otro. Sin clave configurada, el endpoint queda desactivado."""
+    if not PRESENCIA_TOKEN or not hmac.compare_digest(x_presencia_token, PRESENCIA_TOKEN):
+        raise HTTPException(status_code=403, detail="Clave de presencia invalida o endpoint desactivado")
+    return await _cerrar_por_ausencia(r.mac.lower().replace("-", ":"), r.motivo[:80])
+
+
+async def _puertos_sin_enlace(dpids: list) -> dict:
+    """{dpid: {numero_de_puerto: habilitado}} leido de ONOS; un switch que ONOS no contesta no aparece (no se sabe nada de el)."""
+    salida = {}
+    async with httpx.AsyncClient() as cliente:
+        for dpid in dpids:
+            try:
+                r = await cliente.get(f"{ONOS_BASE_URL}/devices/{dpid}/ports", auth=ONOS_AUTH, timeout=3.0)
+                if r.status_code != 200:
+                    continue
+                salida[dpid] = {str(p.get("port")): bool(p.get("isEnabled", True)) for p in r.json().get("ports", [])}
+            except Exception:
+                continue
+    return salida
+
+
+def macs_con_puerto_caido(sesiones: list, puertos: dict, previas: dict, veces: int) -> tuple:
+    """Funcion pura: de las sesiones y el estado de los puertos devuelve (macs a cerrar, nuevo contador). Un puerto cuenta como caido solo si ONOS lo lista
+    y dice que no tiene enlace; un switch o puerto que ONOS no lista se ignora. Se cierra al llegar a `veces` lecturas seguidas."""
+    contador, cerrar = {}, []
+    for s in sesiones:
+        estado = puertos.get(s.dpid, {}).get(str(s.port))
+        if estado is False:
+            n = previas.get(s.mac, 0) + 1
+            contador[s.mac] = n
+            if n >= veces:
+                cerrar.append(s.mac)
+    return cerrar, contador
+
+
+async def _vigilar_puertos_de_sesion() -> None:
+    """Cada PUERTO_REVISION_SEG mira el enlace del puerto de cada sesion; las de un puerto sin enlace (cable fuera, equipo apagado en un switch real) se cierran."""
+    global _puerto_caido_veces
+    while True:
+        await asyncio.sleep(PUERTO_REVISION_SEG)
+        try:
+            sesiones = list(session_store._sessions_by_mac.values())
+            if not sesiones:
+                _puerto_caido_veces = {}
+                continue
+            puertos = await _puertos_sin_enlace(sorted({s.dpid for s in sesiones}))
+            cerrar, _puerto_caido_veces = macs_con_puerto_caido(sesiones, puertos, _puerto_caido_veces, PUERTO_CAIDO_VECES)
+            for mac in cerrar:
+                await _cerrar_por_ausencia(mac, "puerto sin enlace")
+        except Exception as e:  # el lazo no debe morir por un error puntual
+            print(f"  [PUERTOS DE SESION ERROR] {e}")
+
+
 class PortalLogin(BaseModel):
     usuario: str
     clave: str
-    mac: str
+    mac: str = ""        # la del ARP del portal (cliente en su mismo segmento L2); vacía con la capa 3
+    ip: str = ""         # IP de origen de la conexión del cliente al portal (la ve el socket del portal); con ella se resuelve la MAC si no viene
 
 
 PORTAL_TOKEN = os.getenv("PORTAL_TOKEN", "")
@@ -180,6 +267,15 @@ PORTAL_TOKEN = os.getenv("PORTAL_TOKEN", "")
 def _verificar_portal(token: str) -> None:
     if PORTAL_TOKEN and token != PORTAL_TOKEN:
         raise HTTPException(status_code=403, detail="Portal no autorizado")
+
+
+async def _mac_del_portal(mac: str, ip: str) -> Optional[str]:
+    """MAC del equipo que usa el portal: la que aporta el portal (su ARP, cliente en su mismo segmento L2) o, si no la tiene (capa 3: el cliente está detrás del
+    gateway), la que ONOS asocia a la IP de origen de su conexión (hosts de la app DHCP). None si no se puede identificar. Si vienen las dos manda la MAC."""
+    mac = (mac or "").strip().lower().replace("-", ":")
+    if mac:
+        return mac
+    return await portal_auth.mac_de_ip(ip, ONOS_BASE_URL, ONOS_AUTH) if ip else None
 
 
 async def _validar_ascenso(ses_mac, ses_usuario, rol_destino: str, mac: str) -> Optional[str]:
@@ -223,17 +319,39 @@ async def _restaurar_base(ses: ActiveSession, motivo: str) -> None:
     eventos.registrar("logout", ses.username, ses.mac, ses.dpid, ses.port, f"Portal: sesión {ses.rol} {motivo}; el equipo vuelve a {base.rol}", ses.rol)
 
 
+# Límite de intentos fallidos del portal (requisito P5 de docs/DISENO_EXCEPCIONES_POR_SESION.md): 5 contraseñas incorrectas seguidas en 5 min bloquean la CUENTA 15 min;
+# además, 15 fallas desde un mismo EQUIPO (su MAC) bloquean ese equipo, que cubre probar muchos usuarios desde un sitio. Un bloqueo rechaza también la clave correcta.
+# El estado vive en la memoria del mapper (se pierde al reiniciarlo); quien falle a propósito con una cuenta ajena la bloquea (denegación de servicio acotada a 15 min). Ajustable con PORTAL_MAX_INTENTOS,
+# PORTAL_MAX_INTENTOS_EQUIPO, PORTAL_VENTANA_S y PORTAL_BLOQUEO_S.
+def _limite_portal(max_env: str, max_defecto: str) -> "intentos.LimiteIntentos":
+    return intentos.LimiteIntentos(max_intentos=int(os.getenv(max_env, max_defecto)), ventana_s=float(os.getenv("PORTAL_VENTANA_S", "300")),
+                                   bloqueo_s=float(os.getenv("PORTAL_BLOQUEO_S", "900")))
+
+
+LIMITE_PORTAL_CUENTA = _limite_portal("PORTAL_MAX_INTENTOS", "5")
+LIMITE_PORTAL_EQUIPO = _limite_portal("PORTAL_MAX_INTENTOS_EQUIPO", "15")
+
+
 @app.post("/portal/login")
 async def portal_login(p: PortalLogin, x_portal_token: str = Header(default="")):
     """Portal cautivo: valida usuario y contraseña contra LDAP e instala la sesión (mismo flujo 40001 que 802.1X).
 
     La MAC la aporta el portal (la lee de su tabla ARP, no del cliente), por eso el endpoint exige `X-Portal-Token` si PORTAL_TOKEN está definido."""
     _verificar_portal(x_portal_token)
-    mac = p.mac.lower().replace("-", ":")
+    mac = await _mac_del_portal(p.mac, p.ip)
+    if not mac:
+        eventos.registrar("rechazado", p.usuario, "", detalle="Portal: no se pudo identificar el equipo (sin MAC en el ARP del portal y la IP no figura en los hosts de ONOS)")
+        raise HTTPException(status_code=409, detail="No se pudo identificar el equipo; reintente")
+    if LIMITE_PORTAL_CUENTA.is_locked(p.usuario) or LIMITE_PORTAL_EQUIPO.is_locked(mac):
+        # antes de consultar LDAP: un bloqueo no deja seguir probando claves, y el mensaje es el mismo exista o no la cuenta
+        eventos.registrar("rechazado", p.usuario, mac, detalle="Portal: bloqueado temporalmente por intentos fallidos")
+        raise HTTPException(status_code=429, detail="Demasiados intentos fallidos; espere unos minutos e intente de nuevo")
     grupos = await asyncio.to_thread(portal_auth.autenticar_ldap, p.usuario, p.clave)
     if grupos is None:
-        eventos.registrar("rechazado", p.usuario, mac, detalle="Portal: usuario o contraseña incorrectos")
+        bloqueo = LIMITE_PORTAL_CUENTA.register_failed_attempt(p.usuario) | LIMITE_PORTAL_EQUIPO.register_failed_attempt(mac)
+        eventos.registrar("rechazado", p.usuario, mac, detalle="Portal: usuario o contraseña incorrectos" + (" (bloqueo temporal activado)" if bloqueo else ""))
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
+    LIMITE_PORTAL_CUENTA.register_success(p.usuario)
     rol = portal_auth.rol_de_grupos(POLITICA, grupos)
     info = POLITICA["roles"].get(rol) if rol else None
     if not info:
@@ -292,15 +410,16 @@ async def portal_login(p: PortalLogin, x_portal_token: str = Header(default=""))
 
 
 class PortalLogout(BaseModel):
-    mac: str
+    mac: str = ""
+    ip: str = ""
 
 
 @app.post("/portal/logout")
 async def portal_logout(p: PortalLogout, x_portal_token: str = Header(default="")):
     """Cierra una sesión creada por el portal (no toca las de 802.1X)."""
     _verificar_portal(x_portal_token)
-    mac = p.mac.lower().replace("-", ":")
-    ses = session_store.get_by_mac(mac)
+    mac = await _mac_del_portal(p.mac, p.ip)
+    ses = session_store.get_by_mac(mac) if mac else None
     if not ses or ses.metodo != "Portal":
         return {"status": "sin_sesion"}
     if ses.base is not None:      # un ascenso: el equipo vuelve a su rol base
@@ -313,9 +432,14 @@ async def portal_logout(p: PortalLogout, x_portal_token: str = Header(default=""
 
 
 @app.get("/portal/estado")
-async def portal_estado(mac: str):
-    """Sesión (si hay) de una MAC; el portal lo usa para mostrar «ya inició sesión»."""
-    ses = session_store.get_by_mac(mac.lower().replace("-", ":"))
+async def portal_estado(mac: str = "", ip: str = "", x_portal_token: str = Header(default="")):
+    """Sesión (si hay) de un equipo; el portal lo usa para mostrar «ya inició sesión». Se identifica por la MAC o, sin ella, por la IP de origen de la conexión
+    del cliente (capa 3). Buscar por IP exige `X-Portal-Token` (revela qué sesión tiene esa IP); por MAC sigue como antes."""
+    mac = mac.strip()
+    if not mac and ip:
+        _verificar_portal(x_portal_token)
+        mac = await _mac_del_portal("", ip) or ""
+    ses = session_store.get_by_mac(mac.lower().replace("-", ":")) if mac else None
     if not ses:
         return {"sesion": None}
     ascenso_a = []
