@@ -1,0 +1,103 @@
+# Cómo levantar el VNRT con `redesign/arch-v2` en ctrl-2 (capa 3, un solo controlador)
+
+Procedimiento verificado el 7-dic-2026, con los comandos exactos y en orden. Sin clúster ni alta disponibilidad: todo en
+ctrl-2 (`192.168.201.2`). Se opera desde `switch-borde` (10.20.11.14). Los playbooks salen de la rama `topologia14-deploy`
+(`~/proyecto-sdn/R1/deploy/topologia14`) y se apuntan a ctrl-2 con los `-e` que se indican; el código del mapper y la
+política salen de `redesign/arch-v2` (`/home/ubuntu/proyecto-sdn-redesign` en ctrl-2).
+
+Valor común de los `-e` de los playbooks: `-e onos_ip=192.168.201.2 -e '{"nodos_onos_ip":["192.168.201.2"]}'` (en adelante `$OJO`).
+Todos se lanzan con `PLAYBOOK=<archivo> ./lanzar.sh ...` desde `~/proyecto-sdn/R1/deploy/topologia14` y piden la
+contraseña de ubuntu una vez. Mide la tormenta (script de `docs/ESTADO_VNRT_ARCH_V2_L3_2026-12-07.md` §8) antes y después
+de cada paso; si un puerto pasa de 500 pps, frena.
+
+## 0. Estado esperado de partida
+- ctrl-2: contenedores `onos`, `ldap`, `radius`, `policy_mapper` (compose en `infra/ctrl`, proyecto `ctrl`).
+- Clon de ctrl-2 igual que `origin/redesign/arch-v2` (`git status` limpio salvo `policy.local.yaml` y `infra/ctrl/.env`, que no se versionan).
+- Los 5 switches con ONOS como controlador y 14 enlaces dirigidos `ACTIVE` (`GET /onos/v1/links`).
+
+## 1. Archivos locales de ctrl-2 que NO están en Git
+| Archivo | Qué lleva | Cómo se obtiene |
+|---|---|---|
+| `overlays/r2-policy/policy.local.yaml` | `trusted` (cores todo; acc-1 y acc-2 `[2, 3]`) y `reenvio: core-1,core-2,borde,acc-1,acc-2` | copiar `policy.local.yaml.example` |
+| `infra/ctrl/.env` | `AGENTE_TOKEN`, `PRESENCIA_TOKEN`, `PORTAL_TOKEN` (las mismas que usan los agentes de los hosts) | copiar de `R1/deploy/.env` de ctrl-1 por un temporal (`scp`), sin mostrarlas; permisos 600 |
+| `/etc/vigilante/` | `plan_capa3.json`, `hosts_fijos_capa3.json` | los copia el playbook 68 |
+| `/etc/netplan/61-rutas-ens4.yaml` (server) | `10.0.0.0/16 via 10.0.0.254` | ver §6 |
+
+Tras cambiar `.env` hay que **recrear** el mapper: `cd infra/ctrl && sudo docker compose up -d policy_mapper` (`docker restart` no relee variables).
+
+## 2. Mapper y política
+1. `cd /home/ubuntu/proyecto-sdn-redesign && git pull` (si el clon diverge, copia de seguridad con `git branch backup-...` y `git stash`, luego `git reset --hard origin/redesign/arch-v2`).
+2. `sudo docker compose up -d policy_mapper` (o `restart` si solo cambió código). **Tira las sesiones.**
+3. `curl -s -X POST http://192.168.201.2:5000/policy/sync` (instala las tablas de rol: ~49 flujos en el borde y ~53 por acceso, 4 por núcleo).
+4. **Flujos viejos con `NORMAL`:** ONOS conserva el mismo id si solo cambió el tratamiento, así que `policy/sync` no los reemplaza. Borrarlos y sincronizar:
+   ```bash
+   curl -s -u onos:rocks http://192.168.201.2:8181/onos/v1/flows | python3 -c 'import sys,json; [print(f["deviceId"], f["id"]) for f in json.load(sys.stdin)["flows"] if f["appId"].endswith("r2") and "NORMAL" in json.dumps(f["treatment"])]' | while read d i; do curl -s -u onos:rocks -X DELETE "http://192.168.201.2:8181/onos/v1/flows/$d/$i" -o /dev/null -w "$d $i -> %{http_code}\n"; done; curl -s -X POST http://192.168.201.2:5000/policy/sync
+   ```
+
+## 3. Apps de ONOS (instalar en este orden, una vez por contenedor `onos` nuevo)
+Las apps `.oar` se instalan por REST y viven en el contenedor de ONOS; si se **recrea** el contenedor `onos` hay que repetir este paso.
+```bash
+PLAYBOOK=76_gateway_arp.yml ./lanzar.sh $OJO
+PLAYBOOK=82_dhcp_app.yml ./lanzar.sh -e confirmar=true $OJO
+PLAYBOOK=90_meters_app.yml ./lanzar.sh -e accion=instalar -e confirmar=true -e solo=acc-1,acc-2 -e clases=dhcp,eapol $OJO
+```
+- `82` deja `org.onosproject.dhcp` en INSTALLED (dos servidores DHCP se pelean). Esperado: `org.campus.dhcp ACTIVE`, Gateway ARP con 6 flujos ADDED.
+- `90`: `emparejamiento=OK`, `reglas=2 medidores=2` por acceso. Después reautenticar a los hosts (EAP-TLS debe caber en 20 pps de ráfaga).
+- **Presencia de `campus-dhcp`** (el playbook 86 está atado a ctrl-1; se hace a mano desde `~/proyecto-sdn/R2/policy`):
+  ```bash
+  PRESENCIA_TOKEN=$(ssh ubuntu@192.168.201.2 "grep '^PRESENCIA_TOKEN=' /home/ubuntu/proyecto-sdn-redesign/infra/ctrl/.env | cut -d= -f2-") python3 generar_config_dhcp.py --plan planes/vnrt_topologia14.json --pm-url http://192.168.201.2:5000 --sondeo-lento 120 --salida /dev/shm/campus_dhcp_config_presencia.json
+  curl -sS -f -u onos:rocks -X POST -H "Content-Type: application/json" --data-binary @/dev/shm/campus_dhcp_config_presencia.json http://192.168.201.2:8181/onos/v1/network/configuration/apps/org.campus.dhcp; shred -u /dev/shm/campus_dhcp_config_presencia.json
+  ```
+  Comprobación: la app tiene 2 flujos `ADDED` (`/onos/v1/flows/application/org.campus.dhcp`). Prueba: bajar `ens4` de h2 → a los ~3 min el mapper recibe `POST /sessions/ausente` (200) y cierra la sesión.
+
+## 4. Vigilante (capa 3, un solo nodo, principal, aplicando)
+```bash
+PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh --limit node-ctrl-2 -e rol=principal -e nodos_onos=http://localhost:8181 -e aplicar=true
+```
+- Si la unidad previa aplicaba, primero en modo avisar: `... -e quitar_aplicar=true`, revisar el registro (`journalctl -u vigilante-capa3`) y luego `-e aplicar=true`.
+- **Nunca dos vigilantes aplicando.** El L2 (`vigilante.service`) debe estar parado y deshabilitado (`sudo systemctl disable --now vigilante`).
+- Freno: `touch /etc/vigilante/desactivar`. Retroceso a L2: `sudo systemctl disable --now vigilante-capa3; sudo systemctl enable --now vigilante`.
+
+## 5. Hosts
+- **DHCP:** h1 `10.0.1.100/24` y h2 `10.0.2.100/24` (gateways `.254`, ruta `10.0.0.0/16`). Para renovar: `sudo networkctl reconfigure ens4`.
+- **802.1X** (agente en modo manual): lista de identidades con `PLAYBOOK=72_suplicante.yml ./lanzar.sh -e identidad=profesor01 -e controller_ip=192.168.201.2` y conexión por la API local del agente:
+  ```bash
+  ssh ubuntu@192.168.201.21 "curl -s -X POST -H 'Content-Type: application/json' -d '{\"usuario\":\"profesor01\"}' http://127.0.0.1:8080/api/conectar"
+  ssh ubuntu@192.168.201.22 "curl -s -X POST -H 'Content-Type: application/json' -d '{\"usuario\":\"alumno01\"}' http://127.0.0.1:8080/api/conectar"
+  ```
+  Desconectar: `POST http://127.0.0.1:8080/api/desconectar` (el mapper responde `POST /sessions/logout` 200 si las claves coinciden).
+
+## 6. Server (`192.168.201.23`)
+- IP en `ens4`: `10.0.0.10/.40/.50/.60` en `/etc/netplan/60-datos-ens4.yaml`.
+- **Ruta de retorno** (el server tiene IP fija y no la recibe por DHCP): `/etc/netplan/61-rutas-ens4.yaml`
+  ```yaml
+  network:
+    version: 2
+    ethernets:
+      ens4:
+        routes:
+          - to: 10.0.0.0/16
+            via: 10.0.0.254
+  ```
+  `sudo chmod 600` + `sudo netplan generate && sudo netplan apply`. Sin ella el server contesta por la red de gestión y las respuestas se pierden.
+
+## 7. Verificación (resultados esperados)
+| Prueba | Esperado |
+|---|---|
+| `GET /onos/v1/links` | 14 enlaces `ACTIVE` |
+| Flujos con `NORMAL` | ninguno |
+| Alumno (h2, `alumno01`): `nc -zv -w 3 -s 10.0.2.100 10.0.0.40 8001` / `10.0.0.50 8101` | `succeeded` / `timed out` |
+| Docente (h1, `profesor01`): `10.0.0.40:8001`, `10.0.0.50:8101`, `10.0.0.50:8102` | `succeeded`, `succeeded`, `timed out` |
+| Corte de cable (`80_caida_cable.yml -e accion=caida -e sw=acc-1 -e puerto=2 -e confirmar=true $OJO -e srv_ip=10.0.0.50 -e host_vigilante=node-ctrl-2`) | ~2 s sin servicio; sin corte al volver a subir |
+| Diagnóstico `95_diagnostico_lazos.yml $OJO` | «Sin tormenta», 0 flujos con `NORMAL` |
+| Portal: 6 intentos con clave mala | 5 × `401`, luego `429` |
+| `POST /sessions/ausente` sin clave | `403` |
+
+Lectura de `nc`: `refused` o `succeeded` = llegó (permitido); `timed out` = la red lo descartó (denegado).
+
+## 8. Trampas conocidas
+- `docker logs onos` devuelve días de log y se cuelga: usar la API de ONOS (`/onos/v1/...`) o `docker logs --tail N` solo en el mapper.
+- Dos `ssh` con contraseña en una tubería se pisan: pasar por un archivo temporal (`scp`).
+- La consola Karaf (`ssh -p 8101`) puede dar «host key changed» tras recrear ONOS (es esperable; los playbooks usan `StrictHostKeyChecking=no`).
+- Reiniciar el mapper tira las sesiones: reautenticar a los hosts después.
+- El LDAP de ctrl-2 **sí** tiene la base `dc=example,dc=org` (7 usuarios y 4 grupos del `estructura.ldif`; comprobado el 7-dic). La nota de `d15462f` no aplica a ctrl-2.
