@@ -6,6 +6,7 @@
 #   3. En el borde: ejecuta R2/panel/exportar_config.py, que compara las copias (iguales o divergentes, con su diff) e interpreta la politica con el MISMO codigo del mapper (policy_tables).
 #   4. En el server: deja el JSON en /etc/panel-red/config.json (0644: no lleva secretos; son politicas, planes y MAC/IP de laboratorio).
 # CON arch-v2 EN CTRL-2: clonar esa rama en el borde (git clone --branch redesign/arch-v2 --single-branch <repo> ~/proyecto-sdn-redesign) y pasar -e codigo_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy -e carpeta_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy;
+# (si solo se pasa carpeta_politica, el codigo se toma de la misma carpeta);
 # si no, la pestaña Flujos > Comparar espera lo del policy_tables de ESTE clon (otra rama) y marca «faltan» y «sobran» aunque lo instalado sea correcto.
 # Hay que volver a correrlo cuando cambie algo (un policy.yaml nuevo, otro despliegue del vigilante): la foto NO se actualiza sola, y el panel dice de hace cuanto es.
 # Requisito: PyYAML en el borde (Ansible ya lo exige). Si policy.yaml esta en otra carpeta en los controladores:  -e carpeta_politica=/ruta/a/R2/policy
@@ -92,13 +93,13 @@
     - name: Ejecutar el exportador
       ansible.builtin.command: python3 {{ repo }}/R2/panel/exportar_config.py --carpeta {{ trabajo }} --salida {{ trabajo }}/config.json
       environment:
-        PANEL_CODIGO_POLITICA: "{{ codigo_politica | default('') }}"     # -e codigo_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy: lo esperado se calcula con el policy_tables que corre el mapper (otra rama que este clon)
+        PANEL_CODIGO_POLITICA: "{{ codigo_politica | default(carpeta_politica | default('')) }}"     # -e codigo_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy: lo esperado se calcula con el policy_tables que corre el mapper (otra rama que este clon)
       register: exportado
       changed_when: false
 
     - name: Resultado
       ansible.builtin.debug:
-        msg: "{{ exportado.stdout_lines }}"
+        msg: "{{ exportado.stdout_lines + ['codigo de politica usado para lo esperado: ' ~ (codigo_politica | default(carpeta_politica | default('(el del clon del borde: R2/policy)')))] }}"
 
     - name: Leer la foto para llevarla al panel
       ansible.builtin.slurp:
