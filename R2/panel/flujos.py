@@ -93,6 +93,8 @@ def _valor(tipo: str, c: dict):
         return _eth_type(v)
     if nombre in ("eth_src", "eth_dst"):
         return str(v).lower()
+    if nombre == "vlan" and str(v) == "65535":     # «sin etiqueta»: lo que escribe la política (VlanId.NONE = 0xffff) y lo que reporta ONOS (-1) son lo mismo
+        return "-1"
     if nombre in ("ip_src", "ip_dst", "arp_tpa", "arp_spa"):
         return str(v) if "/" in str(v) else f"{v}/32"
     return str(v)

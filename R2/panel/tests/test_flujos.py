@@ -413,3 +413,14 @@ def test_la_traza_tambien_se_explica_campo_a_campo():
 def test_varias_tablas_explican_el_bucle():
     c = fl.comandos_ovs({"tabla": "0,60"})
     assert c["partes"][0]["codigo"].startswith("for t in 0 60") and "Repite el comando" in c["partes"][0]["explica"]
+
+
+def test_vlan_sin_etiqueta_se_compara_igual_escrita_como_65535_o_como_menos_uno():
+    """La política escribe «sin etiqueta» como 65535 (VlanId.NONE) y ONOS lo reporta como -1: es el mismo flujo, no debe salir como «falta» y «sobra»."""
+    def flujo(vlan):
+        return {"deviceId": "of:1", "tableId": 0, "priority": 40001, "appId": "org.campus.r2", "state": "ADDED",
+                "selector": {"criteria": [{"type": "IN_PORT", "port": 2}, {"type": "VLAN_VID", "vlanId": vlan}]},
+                "treatment": {"instructions": [{"type": "TABLE", "tableId": 60}]}}
+    esperado, instalado = fl.normalizar(flujo(65535)), fl.normalizar(flujo(-1))
+    r = fl.comparar([esperado], [instalado])
+    assert r["coinciden"] == 1 and not r["faltan"] and not r["sobran"]
