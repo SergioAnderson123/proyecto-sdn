@@ -141,7 +141,9 @@ def interpretar(ruta_policy: str) -> dict:
     usados = sorted({r["dst"] for r in p["rules"]} | set(servicios))
     matriz = {m: {s: pt.servicios_permitidos(p, m).get(s) for s in usados} for m in matrices}       # True permitido, False denegado, None sin regla (denegado por defecto)
     switches = {d: n for d, n in plan_arboles.NOMBRES.items()}
-    por_rol = {r["rol"]: [_flujo_para_mostrar(f) for f in pt.flujos_tabla_rol(p, "of:0000000000000000", r["rol"], r["tabla"])] for r in roles}
+    # Las tablas de rol se muestran como las instalaría un switch de ACCESO real (con `reenvio` por lista de switches, un dpid inventado no figura en la lista y saldría con NORMAL)
+    ref = next((d for d, n in sorted(switches.items(), key=lambda x: x[1]) if n.startswith("acc")), "of:0000000000000000")
+    por_rol = {r["rol"]: [_flujo_para_mostrar(f) for f in pt.flujos_tabla_rol(p, ref, r["rol"], r["tabla"])] for r in roles}
     esperados = {}
     for dpid, nombre in sorted(switches.items(), key=lambda x: x[1]):
         esperados[dpid] = {"nombre": nombre, "flujos": [_flujo_para_mostrar(f) for f in pt.flujos_dispositivo(p, dpid)]}
