@@ -139,10 +139,9 @@ rutas del server; `/etc/vigilante/{plan_capa3.json,hosts_fijos_capa3.json}` (los
 - `docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md`: estado del portal, rol superadmin, panel y excepciones. Su
   primera parte dice que «no existen»; los **addendums** del mismo archivo lo corrigen (adoptó el diseño de
   topologia14-deploy el 6-dic). Leer los addendums primero.
-- Último commit (`d15462f`): **el LDAP real de ctrl-1/ctrl-2 no tiene cargada la base `dc=example,dc=org`**
-  (`estructura.ldif` nunca se cargó). Bloquea probar 802.1X, portal y panel contra LDAP real. Decisión pendiente
-  con el equipo antes de ejecutar ningún `ldapadd`. Importante: hoy `alumno01` autentica por 802.1X, así que hay
-  que comprobar qué fuente usa el mapper para las MAC y ubicaciones (no verificado).
+- Último commit (`d15462f`): anotó que el LDAP de ctrl-1/ctrl-2 no tenía la base `dc=example,dc=org`. **Comprobado el
+  7-dic: el LDAP de ctrl-2 SÍ la tiene** (`ou=users`, `ou=groups`, `ou=devices`, 7 usuarios y 4 grupos del
+  `estructura.ldif`), así que no hay que cargar nada en ctrl-2. La nota puede referirse a ctrl-1.
 - El `README.md` raíz describía la estructura vieja; ya se actualizó.
 
 ## 8. Comandos útiles
@@ -201,8 +200,8 @@ Todo con mediciones de pps (siempre por debajo de 4 pps por puerto) y con OK pas
 - Las rutas del server son de **sistema operativo** (a qué vecino manda sus respuestas); las del vigilante son flujos de los switches. Las dos hacen falta: el server tiene IP fija y no recibe la ruta por DHCP.
 
 ### Pendiente (actualizado)
-1. Configurar la presencia de `campus-dhcp` (URL del mapper y `PRESENCIA_TOKEN` por `86_presencia.yml`) y probar el cierre de sesión de un equipo apagado.
-2. LDAP de ctrl-2 sin base `dc=example,dc=org` (decisión del equipo antes de cargar nada); validar superadmin, excepciones y el panel contra LDAP real.
+1. ~~Presencia de `campus-dhcp`~~ **hecho**: config publicada a mano (el playbook 86 está atado a ctrl-1); al bajar `ens4` de h2 el mapper recibe `POST /sessions/ausente` (200) y cierra la sesión en ~3 min. Ver `docs/PROCEDIMIENTO_LEVANTAR_VNRT_ARCH_V2_CTRL2.md`.
+2. Validar superadmin, excepciones y el panel contra el LDAP real de ctrl-2 (la base existe; el equipo superadmin dedicado aún no se eligió).
 3. Portar los playbooks de despliegue y el agente 802.1X al layout de arch-v2, o fijar un procedimiento único.
 4. Decidir R5 en este despliegue y comprobar que sus reglas usan la tabla 60.
 5. Prueba de reinicio del server (persistencia de netplan) y del vigilante (`vigilante-capa3` está habilitado).
