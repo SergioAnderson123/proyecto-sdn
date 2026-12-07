@@ -1,0 +1,19 @@
+# Alta del equipo superadmin en el LDAP VIVO (no se carga en el arranque: esta fuera de `custom/`). Equipo dedicado `superadmin01`: un namespace con macvlan sobre ens4 de
+# h2 (sw-acc-2, puerto 1), con su propia MAC. Se carga con ldapadd en ctrl-2 (ver docs/PROCEDIMIENTO_LEVANTAR_VNRT_ARCH_V2_CTRL2.md, "Superadmin").
+# __CLAVE__ se sustituye al cargar por una clave aleatoria (el equipo entra por certificado; la clave solo la usaria el login del panel de arch-v2).
+dn: uid=superadmin01,ou=users,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: superadmin01
+sn: Superadmin
+cn: superadmin01@example.org
+mail: superadmin01@example.org
+userPassword: __CLAVE__
+description: 02:5a:d0:00:00:02
+physicalDeliveryOfficeName: of:0000766a0c84c741
+roomNumber: 1
+departmentNumber: 4
+
+dn: cn=superadmin,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: superadmin
+member: uid=superadmin01,ou=users,dc=example,dc=org
