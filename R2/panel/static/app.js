@@ -60,17 +60,12 @@ function pintarResumen(d) {
   const t = (n, txt, clase) => { const c = el("div", null, "tarjeta"); c.appendChild(el("div", n, "n " + (clase || ""))); c.appendChild(el("div", txt, "t")); cont.appendChild(c); };
   t(r.switches.disponibles + " / " + r.switches.total, "switches disponibles", r.switches.disponibles === r.switches.total ? "ok" : "alto");
   t(r.sesiones.total, "sesiones activas");
-  const nodosOk = Object.values(r.nodos_onos).filter((n) => n.responde).length;
-  t(nodosOk + " / " + Object.keys(r.nodos_onos).length, "nodos de ONOS responden", nodosOk === Object.keys(r.nodos_onos).length ? "ok" : "alto");
   t(r.mapper_ok === true ? "listo" : r.mapper_ok === false ? "no listo" : "sin dato", "Policy Mapper", r.mapper_ok === true ? "ok" : r.mapper_ok === false ? "alto" : "medio");
   t(r.avisos.length, "avisos activos", r.avisos.length ? "alto" : "ok");
   const ul = $("avisos");
   vaciar(ul);
   if (!r.avisos.length) ul.appendChild(el("li", "Sin avisos.", "sinavisos"));
   for (const a of r.avisos) { const li = el("li", null, a.gravedad); li.appendChild(el("strong", a.codigo + " ")); li.appendChild(document.createTextNode(a.texto)); ul.appendChild(li); }
-  const tn = $("t-nodos").tBodies[0];
-  vaciar(tn);
-  for (const [nodo, n] of Object.entries(r.nodos_onos)) fila(tn, [nodo, n.responde ? "sí" : "NO", n.responde ? n.ven + " de " + n.total : "—"]);
   const tv = $("t-vig").tBodies[0];
   vaciar(tv);
   for (const [nombre, v] of Object.entries(r.vigilantes)) {
@@ -100,28 +95,6 @@ async function pintarEventos() {
   vaciar(tb);
   $("n-ev").textContent = "(" + d.eventos.length + " mostrados de " + d.total_guardados + " guardados)";
   for (const e of d.eventos) fila(tb, [hora(e.t), el("span", e.tipo, "tag " + e.tipo), e.usuario, el("span", e.mac, "mono"), e.rol, (e.dpid || "—") + " / " + (e.puerto || "—"), e.detalle]);
-}
-
-function pintarVistas(d) {
-  const v = d.vistas;
-  const th = $("t-vistas").tHead, tb = $("t-vistas").tBodies[0];
-  vaciar(th); vaciar(tb);
-  if (!v) return;
-  const nodos = Object.keys(v.nodos);
-  const cab = document.createElement("tr");
-  for (const h of ["Switch"].concat(nodos.map((n) => n + (v.nodos[n].responde ? "" : " (no responde)"))).concat(["Estado"])) cab.appendChild(el("th", h));
-  th.appendChild(cab);
-  for (const s of v.switches) {
-    const celdas = [el("span", s.id, "mono")];
-    for (const n of nodos) {
-      const x = s.por_nodo[n];
-      celdas.push(!x ? "—" : (x.disponible === null ? "no lo conoce" : (x.disponible ? "disponible" : "NO disponible") + (x.rol ? " · " + x.rol : "")));
-    }
-    celdas.push(s.desigual ? "VISTA DESIGUAL" : "igual");
-    const tr = fila(tb, celdas);
-    if (s.desigual) tr.className = "desigual";
-  }
-  if (!v.switches.length) fila(tb, ["Sin datos de ONOS", "", "", "", ""]);
 }
 
 // ---------- vigilante: topología (SVG) e historial ----------
@@ -471,7 +444,6 @@ async function refrescar() {
   try {
     if (vista === "resumen") { const d = await api("/api/resumen"); quien = d.quien || ""; pintarResumen(d); }
     else if (vista === "sesiones") pintarSesiones(await api("/api/sesiones"));
-    else if (vista === "vistas") pintarVistas(await api("/api/vistas"));
     else if (vista === "vigilante") pintarVigilante(await api("/api/vigilante"));
     else if (vista === "flujos") await pintarFlujos(false);
     else if (vista === "politicas") await pintarPoliticas();

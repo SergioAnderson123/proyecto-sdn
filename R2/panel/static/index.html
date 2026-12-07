@@ -17,7 +17,6 @@
     <button data-v="flujos">Flujos</button>
     <button data-v="politicas">Políticas</button>
     <button data-v="config">Configuración</button>
-    <button data-v="vistas">Vistas de ONOS</button>
   </nav>
   <div id="estado" class="estado">cargando…</div>
 </header>
@@ -33,8 +32,6 @@
     <div id="tarjetas" class="tarjetas"></div>
     <h2>Avisos</h2>
     <ul id="avisos" class="avisos"></ul>
-    <h2>Nodos de ONOS</h2>
-    <table id="t-nodos"><thead><tr><th>Nodo</th><th>Responde</th><th>Switches disponibles</th></tr></thead><tbody></tbody></table>
     <h2>Vigilante</h2>
     <table id="t-vig"><thead><tr><th>Instancia</th><th>Rol</th><th>Estado</th><th>Último ciclo</th><th>Activo</th></tr></thead><tbody></tbody></table>
     <h2>Lecturas que fallaron</h2>
@@ -142,11 +139,6 @@
     </div>
   </section>
 
-  <section id="v-vistas" hidden>
-    <h2>Qué dice cada nodo de ONOS de cada switch</h2>
-    <p class="ayuda">Si los nodos discrepan, el switch aparece en rojo (vista desigual). Un nodo que no contesta no cuenta como «no lo ve».</p>
-    <table id="t-vistas"><thead></thead><tbody></tbody></table>
-  </section>
 </main>
 <script src="/app.js"></script>
 </body>
