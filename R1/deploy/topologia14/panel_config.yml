@@ -5,6 +5,8 @@
 #   2. En cada controlador: lee (si existen) lo DESPLEGADO: policy.yaml y policy.local.yaml donde corre el mapper, y en /etc/vigilante el plan, los hosts fijos y la unidad del vigilante.
 #   3. En el borde: ejecuta R2/panel/exportar_config.py, que compara las copias (iguales o divergentes, con su diff) e interpreta la politica con el MISMO codigo del mapper (policy_tables).
 #   4. En el server: deja el JSON en /etc/panel-red/config.json (0644: no lleva secretos; son politicas, planes y MAC/IP de laboratorio).
+# CON arch-v2 EN CTRL-2: clonar esa rama en el borde (git clone --branch redesign/arch-v2 --single-branch <repo> ~/proyecto-sdn-redesign) y pasar -e codigo_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy -e carpeta_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy;
+# si no, la pestaña Flujos > Comparar espera lo del policy_tables de ESTE clon (otra rama) y marca «faltan» y «sobran» aunque lo instalado sea correcto.
 # Hay que volver a correrlo cuando cambie algo (un policy.yaml nuevo, otro despliegue del vigilante): la foto NO se actualiza sola, y el panel dice de hace cuanto es.
 # Requisito: PyYAML en el borde (Ansible ya lo exige). Si policy.yaml esta en otra carpeta en los controladores:  -e carpeta_politica=/ruta/a/R2/policy
 - name: Preparar la carpeta de trabajo en el borde y copiar lo del repositorio
@@ -89,6 +91,8 @@
   tasks:
     - name: Ejecutar el exportador
       ansible.builtin.command: python3 {{ repo }}/R2/panel/exportar_config.py --carpeta {{ trabajo }} --salida {{ trabajo }}/config.json
+      environment:
+        PANEL_CODIGO_POLITICA: "{{ codigo_politica | default('') }}"     # -e codigo_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy: lo esperado se calcula con el policy_tables que corre el mapper (otra rama que este clon)
       register: exportado
       changed_when: false
 

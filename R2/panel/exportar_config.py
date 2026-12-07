@@ -23,6 +23,8 @@ from typing import Dict, List, Optional
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 sys.path.insert(0, os.path.join(AQUI, "..", "policy"))
+if os.environ.get("PANEL_CODIGO_POLITICA"):       # carpeta con el policy_tables que REALMENTE corre el mapper (p. ej. overlays/r2-policy de arch-v2); manda sobre ../policy
+    sys.path.insert(0, os.environ["PANEL_CODIGO_POLITICA"])
 import flujos  # noqa: E402
 
 FUENTES = ["repo", "ctrl-1", "ctrl-2", "ctrl-3"]

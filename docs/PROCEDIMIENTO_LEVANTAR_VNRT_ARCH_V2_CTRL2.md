@@ -85,8 +85,10 @@ PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh --limit node-ctrl-2 -e rol=
 El panel v1 de `R2/panel` corre en el server (`panel-red`, escucha en `127.0.0.1:8480`). Con ctrl-2 único los playbooks ya traen los valores por defecto (mapper `192.168.201.2:5000`, vigilante `ctrl2`, un nodo de ONOS):
 ```bash
 PLAYBOOK=panel_instalar.yml ./lanzar.sh
-PLAYBOOK=panel_config.yml ./lanzar.sh -e carpeta_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy
+git clone --branch redesign/arch-v2 --single-branch https://github.com/SergioAnderson123/proyecto-sdn.git ~/proyecto-sdn-redesign     # una vez en el borde; luego git pull
+PLAYBOOK=panel_config.yml ./lanzar.sh -e carpeta_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy -e codigo_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy
 ```
+Sin `codigo_politica`, la pestaña Flujos > Comparar calcula lo esperado con el `policy_tables` del clon topologia14 (otro formato de `reenvio` y de la confianza) y marca «faltan» y «sobran» aunque lo instalado sea correcto.
 Se mira desde tu PC con un túnel (`ssh -L 8480:127.0.0.1:8480 -p 5823 ubuntu@10.20.11.14`, luego `http://localhost:8480`). Las interfaces de los hosts, igual: h1 `-L 8081:127.0.0.1:8080 -p 5821` y h2 `-L 8082:127.0.0.1:8080 -p 5822`.
 Esperado: 5/5 switches, vigilante `ctrl2` principal, Policy Mapper «listo» y 0 avisos. La pestaña Políticas lee la política de donde corre el mapper (de ahí `carpeta_politica`; por defecto leería el clon de topologia14).
 
