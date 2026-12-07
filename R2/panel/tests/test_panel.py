@@ -195,6 +195,15 @@ def test_el_mapper_en_503_es_no_listo_y_una_caida_de_conexion_es_sin_dato():
     assert r2["mapper_ok"] is None and "MAPPER_NO_LISTO" not in [a["codigo"] for a in r2["avisos"]]
 
 
+def test_un_mapper_de_un_solo_nodo_sin_health_ha_esta_listo_si_responde_sesiones():
+    """Sin alta disponibilidad el mapper no tiene /health/ha (404): no es «no listo» mientras /sessions conteste."""
+    rec, _, _ = recolector(**{"http://map/health/ha": (None, "HTTP 404")})
+    r = rec.ciclo()
+    assert r["mapper_ok"] is True and "MAPPER_NO_LISTO" not in [a["codigo"] for a in r["avisos"]]
+    rec2, _, _ = recolector(**{"http://map/health/ha": (None, "HTTP 404"), "http://map/sessions": (None, "URLError")})
+    assert rec2.ciclo()["mapper_ok"] is None
+
+
 def test_si_el_mapper_no_contesta_las_sesiones_quedan_vacias_pero_el_panel_sigue():
     rec, _, _ = recolector(**{"http://map/sessions": (None, "URLError"), "http://map/events?limit=200": (None, "URLError")})
     r = rec.ciclo()

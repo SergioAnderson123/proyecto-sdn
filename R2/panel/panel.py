@@ -92,7 +92,9 @@ class Recolector:
             self.historial.agregar(ev_raw.get("events") or [])
         _, err = self.leer(f"{c['mapper']}/health/ha")
         mapper_ok = True if err is None else (False if err.startswith("HTTP") else None)     # un 503 es «no listo»; un fallo de conexión es «no sé»
-        if err and mapper_ok is None:
+        if err == "HTTP 404":       # mapper de un solo nodo (sin alta disponibilidad): no tiene /health/ha; está listo si respondió /sessions
+            mapper_ok = True if ses_raw is not None else None
+        elif err and mapper_ok is None:
             caidas.append(f"mapper /health/ha: {err}")
         vigilantes, saludes = {}, {}
         for nombre, url in c["vigilantes"].items():
