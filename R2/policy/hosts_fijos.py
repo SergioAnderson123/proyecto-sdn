@@ -38,11 +38,13 @@ def cargar(ruta, nombres=None):
             raise ValueError(f"{ruta}: MAC repetida: {mac}")
         vistas.add(mac.upper())
         ips = []
-        if h.get("ip"):                                    # opcional: necesaria en capa 3 (las reglas de entrega son por IP)
+        crudas = ([h["ip"]] if h.get("ip") else []) + list(h.get("ips") or [])   # `ip` (una) y/o `ips` (varias: el server tiene una por servicio); opcionales, necesarias en capa 3
+        for ip in crudas:
             try:
-                ipaddress.IPv4Address(str(h["ip"]))
+                ipaddress.IPv4Address(str(ip))
             except ValueError:
-                raise ValueError(f"{ruta}: IP inválida en el host #{i + 1}: {h['ip']}")
-            ips = [str(h["ip"])]
+                raise ValueError(f"{ruta}: IP inválida en el host #{i + 1}: {ip}")
+            if str(ip) not in ips:
+                ips.append(str(ip))
         salida.append({"mac": mac.upper(), "device": dev, "port": puerto, "ips": ips, "nombre": h.get("nombre", mac)})
     return salida
