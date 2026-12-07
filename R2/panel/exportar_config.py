@@ -25,6 +25,11 @@ sys.path.insert(0, AQUI)
 sys.path.insert(0, os.path.join(AQUI, "..", "policy"))
 if os.environ.get("PANEL_CODIGO_POLITICA"):       # carpeta con el policy_tables que REALMENTE corre el mapper (p. ej. overlays/r2-policy de arch-v2); manda sobre ../policy
     sys.path.insert(0, os.environ["PANEL_CODIGO_POLITICA"])
+try:                                               # el policy_tables del mapper importa httpx solo para hablar con ONOS al sincronizar; para INTERPRETAR la política no se usa
+    import httpx  # noqa: F401
+except ImportError:
+    import types
+    sys.modules["httpx"] = types.ModuleType("httpx")
 import flujos  # noqa: E402
 
 FUENTES = ["repo", "ctrl-1", "ctrl-2", "ctrl-3"]
