@@ -8,6 +8,7 @@
 # la unica via es de EMERGENCIA y de SOLO LECTURA: un tunel SSH por el reenvio del borde (editar exigira siempre el rol, tambien por el tunel). Desde tu PC:
 #   ssh -L 8480:127.0.0.1:8480 -p 5823 ubuntu@10.20.11.14     y luego abrir  http://localhost:8480
 # Cuando exista el rol y R2 abra el puerto solo a el:  -e escuchar=10.0.0.10   (la IP de servicios del server). La pagina muestra usuarios, MAC e IP (datos personales).
+# ctrl-2 UNICO (arch-v2): -e mapper_url=http://192.168.201.2:5000 -e vigilantes=ctrl2=http://192.168.201.2:8098 -e maestros_validos=ctrl2 -e '{"onos_nodos":["192.168.201.2"],"nombres_onos":["ctrl2"]}'
 # Antes de instalar comprueba que al server le queden `memoria_minima_mb` de RAM disponible (si no, para; -e forzar=true lo salta). Limites del servicio: 128 MB de RAM, 25 % de CPU, prioridad baja,
 # usuario dinamico sin privilegios, sistema de archivos de solo lectura salvo /var/lib/panel-red (el historial de eventos en SQLite).
 - name: Panel de administracion de la red (solo lectura) en el server
@@ -28,6 +29,7 @@
     destino: /opt/panel-red
     mapper_url: "http://192.168.201.254:5000"          # el gateway del mapper HA (switch-borde)
     vigilantes: "ctrl3=http://192.168.201.3:8098,ctrl2=http://192.168.201.2:8098"
+    nombres_onos: [ctrl1, ctrl2, ctrl3]   # etiquetas de los nodos de ONOS, en el mismo orden que onos_nodos (ctrl-2 unico: -e '{"nombres_onos":["ctrl2"]}')
     nodos_onos: "{{ onos_nodos | map('regex_replace', '^(.*)$', 'http://\\1:8181') | list }}"
     origen: "{{ playbook_dir }}/../../../R2/panel"
   tasks:
@@ -122,7 +124,7 @@
 
               [Service]
               EnvironmentFile=/etc/panel-red.env
-              ExecStart=/usr/bin/python3 {{ destino }}/panel.py --escuchar {{ escuchar }} --puerto {{ puerto }} --onos {{ ['ctrl' ~ 1, 'ctrl' ~ 2, 'ctrl' ~ 3] | zip(nodos_onos) | map('join', '=') | join(',') }} --mapper {{ mapper_url }} --vigilantes {{ vigilantes }} --roles-admin {{ roles_admin }} --maestros-validos "{{ maestros_validos }}" --vm-switch "{{ vm_switch }}" --acceso-ssh {{ acceso_ssh }} --config-estatica /etc/panel-red/config.json --db /var/lib/panel-red/panel.sqlite --intervalo {{ intervalo }}
+              ExecStart=/usr/bin/python3 {{ destino }}/panel.py --escuchar {{ escuchar }} --puerto {{ puerto }} --onos {{ nombres_onos | zip(nodos_onos) | map('join', '=') | join(',') }} --mapper {{ mapper_url }} --vigilantes {{ vigilantes }} --roles-admin {{ roles_admin }} --maestros-validos "{{ maestros_validos }}" --vm-switch "{{ vm_switch }}" --acceso-ssh {{ acceso_ssh }} --config-estatica /etc/panel-red/config.json --db /var/lib/panel-red/panel.sqlite --intervalo {{ intervalo }}
               Restart=always
               RestartSec=5
               DynamicUser=yes
