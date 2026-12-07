@@ -31,8 +31,9 @@ quedó validado en vivo y lo que **todavía falta levantar**. Lo marcado «no ve
 Lectura de `nc`: `refused` o `succeeded` = el paquete llegó (permitido); `timed out` = la red lo descartó (denegado).
 Con el servicio escuchando, lo permitido da `succeeded`, no `timed out`.
 
-No verificado hoy: h1 como docente (`profesor01`), corte de un cable con la capa 3, sesiones ausentes,
-meters en acc-1 y de EAPOL, R5.
+Actualizado más abajo (§10): h1 como docente, corte de cable, meters de DHCP y EAPOL en los dos accesos, rutas del
+server persistentes y claves del agente quedaron hechos y validados. Sigue sin verificar: la sesión ausente con la
+app `campus-dhcp` (falta configurar su presencia), el LDAP sin base y R5.
 
 ## 3. Qué se hizo, en orden
 
@@ -179,3 +180,29 @@ print('ALERTA tormenta' if r[0][0] > 500 else 'sin tormenta (max < 500 pps)')
    `policy.local.yaml` con confianza `[2, 3]` y los playbooks (o documentar el procedimiento único).
 6. Activar los meters en acc-1 y EAPOL, repitiendo la medición de pps.
 7. Decidir qué pasa con R5 en este despliegue.
+
+## 10. Actualización posterior (7-dic, tarde): lo que quedó hecho y validado
+
+Todo con mediciones de pps (siempre por debajo de 4 pps por puerto) y con OK paso a paso.
+
+| Qué | Resultado |
+|---|---|
+| Código de arch-v2 en ctrl-2 | El clon de ctrl-2 estaba «13 por delante, 16 por detrás» por historial reescrito (los 13 eran la reestructuración del 27-nov con otros hashes) y con `policy_tables.py` sin commit (el reenvío proactivo, ya subido por Gabriel). Copia en la rama local `backup-ctrl2-7dic` y `git stash`; luego `git reset --hard origin/redesign/arch-v2` (927a997). `policy.local.yaml` no se perdió (no versionado). |
+| Mapper nuevo en ctrl-2 | Arranca limpio. `POST /sessions/ausente` sin clave → 403 (desactivado hasta definir `PRESENCIA_TOKEN`). Portal: 5 intentos fallidos → `401`, el sexto `429`. `policy/sync` instala 49 flujos (borde) y 53 (accesos). |
+| Roles con capa 3 | h2 `alumno01`: 8001 (`10.0.0.40`) `succeeded`, 8101 y `10.0.0.10:8001` `timed out`. h1 `profesor01`: 8001 y 8101 (`10.0.0.50`) `succeeded`, 8102 `timed out`. |
+| Corte de cable (`80_caida_cable.yml`, acc-1 puerto 2) | 144 pruebas, 142 OK: **2 s sin servicio**; el vigilante detectó y aplicó en 2 s; al subir el cable no hubo corte (espera de 15 s). Diagnóstico `95` limpio después. Antes era de ~3 s. El playbook se adaptó (`srv_ip`, `host_vigilante`, `succeeded` como acceso válido; commit 6e6521d). |
+| Meters (DHCP + EAPOL) en acc-1 y acc-2 | `emparejamiento=OK`, `reglas=2 medidores=2` por acceso (EAPOL 20 pps ráfaga 20, prio 50010; DHCP 10 pps ráfaga 10, prio 40510). Reautenticación de h1 y h2 con EAP-TLS dentro del límite. |
+| Rutas del server persistentes | `/etc/netplan/61-rutas-ens4.yaml`: `10.0.0.0/16 via 10.0.0.254` (la misma ruta que reparte el DHCP a h1 y h2). Va aparte de `60-datos-ens4.yaml` (que tiene las 4 IP) y se validó con `netplan generate`. No se probó con un reinicio de la VM. |
+| Claves del agente | En ctrl-2 **no existía `infra/ctrl/.env`**: el mapper tenía `AGENTE_TOKEN`, `PORTAL_TOKEN` y `PRESENCIA_TOKEN` vacíos y el logout de los agentes daba 403. Se copiaron las tres de `R1/deploy/.env` de ctrl-1 (sin mostrarlas, por un temporal con `umask 077` y `shred`; mismo hash en ambos lados). Tras recrear el mapper: `POST /sessions/logout` → 200 y flujo de sesión eliminado. El archivo no se versiona. |
+
+### Lo que hay que saber para repetirlo
+- `docker compose up -d policy_mapper` desde `infra/ctrl` (proyecto `ctrl`) lee `.env`; `docker restart` no relee variables.
+- No encadenar dos `ssh` con contraseña en una tubería: se pisan en la terminal. Pasar por un archivo temporal (`scp`).
+- Las rutas del server son de **sistema operativo** (a qué vecino manda sus respuestas); las del vigilante son flujos de los switches. Las dos hacen falta: el server tiene IP fija y no recibe la ruta por DHCP.
+
+### Pendiente (actualizado)
+1. Configurar la presencia de `campus-dhcp` (URL del mapper y `PRESENCIA_TOKEN` por `86_presencia.yml`) y probar el cierre de sesión de un equipo apagado.
+2. LDAP de ctrl-2 sin base `dc=example,dc=org` (decisión del equipo antes de cargar nada); validar superadmin, excepciones y el panel contra LDAP real.
+3. Portar los playbooks de despliegue y el agente 802.1X al layout de arch-v2, o fijar un procedimiento único.
+4. Decidir R5 en este despliegue y comprobar que sus reglas usan la tabla 60.
+5. Prueba de reinicio del server (persistencia de netplan) y del vigilante (`vigilante-capa3` está habilitado).
