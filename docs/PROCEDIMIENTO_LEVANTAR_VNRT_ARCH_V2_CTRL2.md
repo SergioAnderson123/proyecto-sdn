@@ -90,6 +90,19 @@ PLAYBOOK=panel_config.yml ./lanzar.sh -e carpeta_politica=/home/ubuntu/proyecto-
 Se mira desde tu PC con un túnel (`ssh -L 8480:127.0.0.1:8480 -p 5823 ubuntu@10.20.11.14`, luego `http://localhost:8480`). Las interfaces de los hosts, igual: h1 `-L 8081:127.0.0.1:8080 -p 5821` y h2 `-L 8082:127.0.0.1:8080 -p 5822`.
 Esperado: 5/5 switches, vigilante `ctrl2` principal, Policy Mapper «listo» y 0 avisos. La pestaña Políticas lee la política de donde corre el mapper (de ahí `carpeta_politica`; por defecto leería el clon de topologia14).
 
+## 6 ter. Superadmin: equipo dedicado `superadmin01` en h2 (opción A: namespace con macvlan)
+Identidad de EQUIPO (no de persona) con su MAC, su certificado y su suplicante, dentro de un namespace `sa` sobre `ens4` de h2 (sw-acc-2, puerto 1). No toca el agente ni la sesión de `alumno01`. Solo el rol `superadmin` (tabla/VLAN 45) alcanza `admin_panel` (`10.0.0.50:8480`).
+1. **Certificado** (en el borde, fuera del repo; la CA es la misma de ctrl-2): `cd ~/proyecto-sdn/R1/radius/raddb/certs && ./emitir_cliente_nuevo.sh superadmin01 /home/ubuntu/superadmin-certs` (deja `.pem` y `.pass`; la clave es aleatoria y no se versiona).
+2. **LDAP** (ctrl-2, con el LDIF de `overlays/r1-ldap/ldif/alta_superadmin_h2.ldif`; MAC `02:5a:d0:00:00:02`, switch `of:0000766a0c84c741`, puerto 1, grupo `superadmin`):
+   `sed "s/__CLAVE__/$(openssl rand -hex 10)/" /home/ubuntu/proyecto-sdn-redesign/overlays/r1-ldap/ldif/alta_superadmin_h2.ldif | sudo docker exec -i ldap ldapadd -x -H ldap://localhost -D cn=admin,dc=example,dc=org -w admin`
+3. **RADIUS** (rama `superadmin` de `apps/radius/raddb/sites-available/default`; sin ella el equipo recibe 403): en ctrl-2 `git pull`, luego `cd infra/ctrl && sudo docker compose build radius && sudo docker compose up -d radius`. Comprobar que `alumno01` y `profesor01` siguen autenticando.
+4. **IP fija del equipo** para el vigilante: ya está en `planes/hosts_fijos_capa3.json` (`superadmin01`, `10.0.2.220`, acc-2/1); reinstalar el vigilante con el playbook 68 para que lo lea.
+5. **Namespace en h2** (desde `~/proyecto-sdn/R1/deploy/topologia14`):
+   `PLAYBOOK=110_superadmin_equipo.yml ./lanzar.sh -e sa_host=h2-alumno -e sa_mac=02:5a:d0:00:00:02 -e sa_ip=10.0.2.220/24 -e sa_gw=10.0.2.254 -e accion=preparar -e confirmar=true` y luego igual con `-e accion=arrancar -e confirmar=true` (la IP solo se pone si el 802.1X termina bien; si no, para y borra el namespace). `accion=estado` es de solo lectura; `parar` y `quitar` lo deshacen.
+6. **Panel** (visible solo para el superadmin, sin contraseña): `PLAYBOOK=panel_instalar.yml ./lanzar.sh -e escuchar=10.0.0.50`; sin ese `-e` solo se ve por el túnel de lectura. Comprobar desde el namespace: `sudo ip netns exec sa nc -zv -w 3 10.0.0.50 8480` (llega) y desde h1 o h2 (no llega: `timed out`).
+Esperado: `/sessions` muestra `superadmin01@example.org` con VLAN 45 y rol Superadmin; las sesiones de `alumno01` y `profesor01` no cambian.
+Marcha atrás: `110 ... -e accion=quitar`, quitar la entrada y el grupo del LDAP (`ldapdelete`) y, si hiciera falta, recrear RADIUS con la versión anterior del archivo.
+
 ## 7. Verificación (resultados esperados)
 | Prueba | Esperado |
 |---|---|
