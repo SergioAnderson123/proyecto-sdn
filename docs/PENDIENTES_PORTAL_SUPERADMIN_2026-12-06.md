@@ -507,6 +507,12 @@ runbook. **Importante: usar `-Raw`**, no el `Get-Content archivo | ssh ...` norm
 tuberea el archivo línea por línea y reinserta CRLF en cada línea aunque el archivo en disco ya esté en LF,
 y bash falla con `$'...\r': command not found` en cada línea.
 
+**Limpieza tras la prueba:** se desconectó el 802.1X de `h2` por el agente (`POST /api/desconectar`), que
+según su propio diseño avisa primero al mapper y borra TAMBIÉN la sesión del ascenso (no solo la base) —
+confirmado: `/api/estado` en h2 quedó `"estado":"desconectado","sesion":null"` y `GET /sessions` del mapper
+ya no trae esa MAC (solo queda la sesión, no relacionada, de `superadmin01` en el namespace `sa`). Medidor
+de pps después: ~1.0 pps máx, sin tormenta.
+
 **Queda pendiente:** avisar a Dani lo de la pista falsa de tabla 60/vigilante (único punto que falta de su
 lista para este hilo).
 
