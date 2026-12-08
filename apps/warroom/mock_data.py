@@ -16,7 +16,7 @@ from inventory import TOPOLOGIA
 from attacks import PERFILES
 
 # deviceId de ONOS por switch (del slice real), para que el mock muestre la misma regla completa que el modo real.
-_DEVICE = {"sw-edge": "of:000052ca28945241", "sw-core-1": "of:00007e3401ecd842", "sw-core-2": "of:000076f83813d34e",
+_DEVICE = {"switch-borde": "of:000052ca28945241", "sw-core-1": "of:00007e3401ecd842", "sw-core-2": "of:000076f83813d34e",
            "sw-acc-1": "of:0000e6925d87354b", "sw-acc-2": "of:0000766a0c84c741"}
 # perfil de ataque -> (firma de Suricata, sid, severidad): el "que ataque causo" cada bloqueo.
 _FIRMAS = {"nmap": ("LOCAL Port scan SYN", 9000002, 2),
@@ -57,7 +57,7 @@ class EstadoMock:
                     ctx = {"firma": firma, "sid": sid, "destino": self.ataque["destino"],
                            "mitigacion_ms": round(random.uniform(9, 40), 1),
                            "hora": time.strftime("%H:%M:%S") + f".{random.randint(100, 999)}"}
-                    self.drops[ip] = _regla_mock(ip, "sw-edge", 0, ahora, round(random.uniform(9, 22), 1), ctx)
+                    self.drops[ip] = _regla_mock(ip, "switch-borde", 0, ahora, round(random.uniform(9, 22), 1), ctx)
                     # el mismo bloqueo tambien aparece en los dos cores (3 switches por atacante), con 0-2 paquetes
                     for sw in ("sw-core-1", "sw-core-2"):
                         self.drops[f"{ip}@{sw}"] = _regla_mock(ip, sw, random.randint(0, 2), ahora, None, ctx)
@@ -73,7 +73,7 @@ class EstadoMock:
     def estado_nodos(self):
         """id -> 'UP' | 'DOWN' | 'ALERT'. ALERT = el objetivo y los sensores mientras hay un ataque en curso."""
         est = {}
-        en_alerta = {"server", "node-sec-1", "node-sec-2", "sw-edge"} if self.ataque else set()
+        en_alerta = {"server", "node-sec-1", "node-sec-2", "switch-borde"} if self.ataque else set()
         for n in TOPOLOGIA["nodos"]:
             if n["id"] == "internet":
                 continue
@@ -109,7 +109,7 @@ class EstadoMock:
     def espejo(self):
         """Estado del espejo por switch (reglas / paquetes copiados), creciendo si hay ataque."""
         p = (int(time.time()) % 500) * (3 if self.ataque else 1)
-        return {"sw-edge": {"reglas": 6, "paquetes": p + 614},
+        return {"switch-borde": {"reglas": 6, "paquetes": p + 614},
                 "sw-core-1": {"reglas": 6, "paquetes": p // 3},
                 "sw-core-2": {"reglas": 6, "paquetes": p // 4}}
 
@@ -146,7 +146,7 @@ class EstadoMock:
         self.ataque = None
 
     def _ips_del_ataque(self):
-        # nmap/syn/sqlmap/icmp desde host-jhon salen de su IP; un flood podria simular varios origenes, pero aqui
+        # nmap/syn/sqlmap/icmp desde vm-atacante salen de su IP; un flood podria simular varios origenes, pero aqui
         # cada perfil usa una sola IP de origen (la del host atacante).
         return [self.ataque["ip_origen"]] if self.ataque else []
 

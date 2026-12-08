@@ -21,7 +21,7 @@ EJEMPLO = os.path.join(AQUI, "config", "inventory.example.json")
 
 def cargar_inventario(ruta=None):
     """Devuelve el inventario como dict. Orden de preferencia: config/inventory.json (el tuyo, si lo creas) ->
-    config/inventory.slice14.json (el del slice real, versionado) -> config/inventory.example.json. Asi, en sw-edge,
+    config/inventory.slice14.json (el del slice real, versionado) -> config/inventory.example.json. Asi, en switch-borde,
     un `git pull` deja el modo real listo sin copiar nada; y MOCK_MODE funciona con cualquiera de los tres."""
     if ruta is None:
         ruta = next((p for p in (INVENTARIO, SLICE14, EJEMPLO) if os.path.exists(p)), EJEMPLO)
@@ -49,8 +49,8 @@ def destino_permitido(inv, ip):
 # plano: control | seguridad | borde | core | acceso | host | objetivo | nube.  x,y en un lienzo ~1240x720.
 NODOS = [
     {"id": "internet",    "label": "Internet",    "plano": "nube",      "x": 20,   "y": 80},
-    {"id": "host-jhon",   "label": "host-jhon",    "plano": "host",      "x": 20,   "y": 265, "nota": "atacante externo"},
-    {"id": "sw-edge",     "label": "sw-edge",      "plano": "borde",     "x": 240,  "y": 265, "nota": "Gateway"},
+    {"id": "vm-atacante",   "label": "vm-atacante",    "plano": "host",      "x": 20,   "y": 265, "nota": "atacante externo"},
+    {"id": "switch-borde",     "label": "switch-borde",      "plano": "borde",     "x": 240,  "y": 265, "nota": "Gateway"},
     {"id": "node-ctrl-1", "label": "node-ctrl-1",  "plano": "control",   "x": 360,  "y": 20},
     {"id": "node-ctrl-2", "label": "node-ctrl-2",  "plano": "control",   "x": 535,  "y": 20},
     {"id": "node-ctrl-3", "label": "node-ctrl-3",  "plano": "control",   "x": 710,  "y": 20},
@@ -60,24 +60,24 @@ NODOS = [
     {"id": "sw-core-2",   "label": "sw-core-2",    "plano": "core",      "x": 920,  "y": 205},
     {"id": "sw-acc-1",    "label": "sw-acc-1",     "plano": "acceso",    "x": 600,  "y": 365},
     {"id": "sw-acc-2",    "label": "sw-acc-2",     "plano": "acceso",    "x": 920,  "y": 365},
-    {"id": "host-bob",    "label": "host-bob",     "plano": "host",      "x": 600,  "y": 505, "nota": "interno"},
-    {"id": "host-alice",  "label": "host-alice",   "plano": "host",      "x": 920,  "y": 505, "nota": "interno"},
+    {"id": "h1-profesor",    "label": "h1-profesor",     "plano": "host",      "x": 600,  "y": 505, "nota": "interno"},
+    {"id": "h2-alumno",  "label": "h2-alumno",   "plano": "host",      "x": 920,  "y": 505, "nota": "interno"},
     {"id": "server",      "label": "server",       "plano": "objetivo",  "x": 1250, "y": 265, "nota": "objetivo"},
 ]
 
 # kind: enlace | troncal | espejo | control | internet.  El espejo/control se dibujan punteados.
 ENLACES = [
-    {"de": "internet",    "a": "host-jhon",   "kind": "internet"},
-    {"de": "host-jhon",   "a": "sw-edge",     "kind": "enlace"},
-    {"de": "sw-edge",     "a": "sw-core-1",   "kind": "enlace"},
-    {"de": "sw-edge",     "a": "sw-core-2",   "kind": "enlace"},
+    {"de": "internet",    "a": "vm-atacante",   "kind": "internet"},
+    {"de": "vm-atacante",   "a": "switch-borde",     "kind": "enlace"},
+    {"de": "switch-borde",     "a": "sw-core-1",   "kind": "enlace"},
+    {"de": "switch-borde",     "a": "sw-core-2",   "kind": "enlace"},
     {"de": "sw-core-1",   "a": "sw-core-2",   "kind": "troncal"},
     {"de": "sw-core-1",   "a": "sw-acc-1",    "kind": "enlace"},
     {"de": "sw-core-2",   "a": "sw-acc-2",    "kind": "enlace"},
     {"de": "sw-core-1",   "a": "sw-acc-2",    "kind": "enlace"},
     {"de": "sw-core-2",   "a": "sw-acc-1",    "kind": "enlace"},
-    {"de": "sw-acc-1",    "a": "host-bob",    "kind": "enlace"},
-    {"de": "sw-acc-2",    "a": "host-alice",  "kind": "enlace"},
+    {"de": "sw-acc-1",    "a": "h1-profesor",    "kind": "enlace"},
+    {"de": "sw-acc-2",    "a": "h2-alumno",  "kind": "enlace"},
     {"de": "sw-core-1",   "a": "server",      "kind": "enlace"},
     {"de": "sw-core-2",   "a": "server",      "kind": "enlace"},
     {"de": "node-sec-1",  "a": "sw-core-1",   "kind": "espejo"},

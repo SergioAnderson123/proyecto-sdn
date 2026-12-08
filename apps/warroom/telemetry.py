@@ -4,7 +4,7 @@ contenedores y los DROPs. Nada de esto crashea: una VM o un controlador caido se
 
 Reusa lo que ya funciona en R5:
   - los DROPs salen de `r5ctl bloqueos` (docker exec en un sensor), que ya agrega los tres switches con su nombre
-    amigable (sw-edge, sw-core-1, sw-core-2) y los paquetes descartados -> el mismo origen que usa apps/tablero.
+    amigable (switch-borde, sw-core-1, sw-core-2) y los paquetes descartados -> el mismo origen que usa apps/tablero.
   - las metricas salen de :9108/metrics del r5-exporter (formato Prometheus).
 """
 import base64
@@ -54,7 +54,7 @@ def parse_prometheus(texto):
 # Preferimos leer los flujos DIRECTO de ONOS REST (/flows/application/<app_id>): trae la regla COMPLETA (match, accion,
 # prioridad, paquetes, bytes, vida, timeout, estado, tabla, flow_id), que es lo que el drawer muestra al clicar un switch.
 # Si ONOS no responde, caemos al texto de `r5ctl bloqueos` por SSH (basico, pero nunca deja el panel vacio por un fallo REST).
-_ALIAS_SWITCH = {"switch-borde": "sw-edge"}   # nombre del core en topologia.yaml -> id del nodo en el mapa del War Room
+_ALIAS_SWITCH = {"switch-borde": "switch-borde"}   # nombre del core en topologia.yaml -> id del nodo en el mapa del War Room
 
 
 def _criterio_str(c):

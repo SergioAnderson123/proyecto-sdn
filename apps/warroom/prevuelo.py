@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Chequeo de alcance ANTES de arrancar el War Room en modo real: comprueba, desde la maquina donde lo corras
-(sw-edge, un sensor o tu laptop si llega), que puedes llegar a cada pieza del laboratorio. Asi sabes de antemano
+(switch-borde, un sensor o tu laptop si llega), que puedes llegar a cada pieza del laboratorio. Asi sabes de antemano
 que saldra en verde y que en rojo, en vez de descubrirlo en plena demo.
 
 Comprueba, con el MISMO inventario y las MISMAS credenciales que usara el War Room:
@@ -69,7 +69,7 @@ def main():
         return 0
     print(f"HAY {problemas} punto(s) que no respondieron. El War Room igual arranca (marca esos nodos DOWN, no crashea),")
     print("pero corrige lo de arriba si quieres verlos en verde. Lo mas comun: correrlo en una maquina que no alcanza")
-    print("la red de gestion 192.168.201.x — en ese caso, correlo en sw-edge.")
+    print("la red de gestion 192.168.201.x — en ese caso, correlo en switch-borde.")
     return 1
 
 

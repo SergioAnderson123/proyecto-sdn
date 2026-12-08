@@ -34,14 +34,14 @@
     "node-ctrl-3": {"ip": "192.168.201.3",  "rol": "control", "onos": true},
     "node-sec-1":  {"ip": "192.168.201.31", "rol": "seguridad", "docker": ["r5-suricata", "r5-integrador", "r5-exporter"]},
     "node-sec-2":  {"ip": "192.168.201.32", "rol": "seguridad", "docker": ["r5-suricata", "r5-integrador"]},
-    "sw-edge":     {"ip": "10.20.11.14",    "rol": "switch", "ovs": true, "bridge": "br0"},
+    "switch-borde":     {"ip": "10.20.11.14",    "rol": "switch", "ovs": true, "bridge": "br0"},
     "sw-core-1":   {"ip": "",               "rol": "switch", "ovs": true, "bridge": "br0"},
     "sw-core-2":   {"ip": "",               "rol": "switch", "ovs": true, "bridge": "br0"},
     "sw-acc-1":    {"ip": "",               "rol": "switch", "ovs": true, "bridge": "br0"},
     "sw-acc-2":    {"ip": "",               "rol": "switch", "ovs": true, "bridge": "br0"},
-    "host-jhon":   {"ip": "10.20.11.203",   "rol": "host", "atacante_externo": true},
-    "host-bob":    {"ip": "",               "rol": "host", "interno": true},
-    "host-alice":  {"ip": "",               "rol": "host", "interno": true},
+    "vm-atacante":   {"ip": "10.20.11.203",   "rol": "host", "atacante_externo": true},
+    "h1-profesor":    {"ip": "",               "rol": "host", "interno": true},
+    "h2-alumno":  {"ip": "",               "rol": "host", "interno": true},
     "server":      {"ip": "192.168.201.23", "rol": "objetivo", "ip_servicio": "10.0.0.10"}
   }
 }

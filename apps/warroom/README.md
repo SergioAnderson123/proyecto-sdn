@@ -21,17 +21,17 @@ consola, las métricas se mueven. Sirve para ver y ensayar la interfaz completa 
 ## Conectarlo al laboratorio real (slice de 14 VM)
 
 **Dónde corre.** El modo real necesita alcanzar por red *todas* las VMs, y en este slice la red del atacante
-(`10.20.11.x`) y la de gestión (`192.168.201.x`) solo se ven juntas desde **`sw-edge`** (es el nodo que ya usan el
-tablero y las mediciones para hacer SSH a los sensores). Por eso el modo real se corre **en `sw-edge`**, y abres el
-navegador desde tu laptop contra la IP de `sw-edge`. (Si tu laptop llega directo a `192.168.201.x`, puedes correrlo
+(`10.20.11.x`) y la de gestión (`192.168.201.x`) solo se ven juntas desde **`switch-borde`** (es el nodo que ya usan el
+tablero y las mediciones para hacer SSH a los sensores). Por eso el modo real se corre **en `switch-borde`**, y abres el
+navegador desde tu laptop contra la IP de `switch-borde`. (Si tu laptop llega directo a `192.168.201.x`, puedes correrlo
 ahí; compruébalo con el prevuelo del paso 2.)
 
-El inventario real de este slice ya viene listo en `config/inventory.slice14.json` (IPs de los sensores, `sw-edge`,
-`host-jhon`, `server`, ONOS y exporters). El War Room lo usa solo si no existe un `config/inventory.json` tuyo, así
-que **no tienes que copiar ni editar nada**. Las VMs sin IP de gestión (`sw-core-1/2`, `sw-acc-1/2`, `host-bob`,
-`host-alice`) saldrán DOWN hasta que les pongas su IP; un switch con DROPs activos sale ALERT igual.
+El inventario real de este slice ya viene listo en `config/inventory.slice14.json` (IPs de los sensores, `switch-borde`,
+`vm-atacante`, `server`, ONOS y exporters). El War Room lo usa solo si no existe un `config/inventory.json` tuyo, así
+que **no tienes que copiar ni editar nada**. Las VMs sin IP de gestión (`sw-core-1/2`, `sw-acc-1/2`, `h1-profesor`,
+`h2-alumno`) saldrán DOWN hasta que les pongas su IP; un switch con DROPs activos sale ALERT igual.
 
-**En `sw-edge`:**
+**En `switch-borde`:**
 
 1. Trae lo último y prepara las claves (NO van en el repo). El acceso a los sensores es por contraseña, como el
    tablero, así que necesitas `sshpass`:
@@ -52,8 +52,8 @@ que **no tienes que copiar ni editar nada**. Las VMs sin IP de gestión (`sw-cor
    python3 apps/warroom/server.py
    ```
 
-4. Desde tu **laptop**, abre `http://<IP de sw-edge>:8800/` (el server escucha en `0.0.0.0`). Si entras por SSH a
-   `sw-edge` en `10.20.11.14`, esa es la IP.
+4. Desde tu **laptop**, abre `http://<IP de switch-borde>:8800/` (el server escucha en `0.0.0.0`). Si entras por SSH a
+   `switch-borde` en `10.20.11.14`, esa es la IP.
 
 Para usar otras IPs (p. ej. completar las de los cores/hosts, o correrlo en otra máquina), copia
 `config/inventory.slice14.json` a `config/inventory.json` y edítalo: tu `inventory.json` tiene prioridad y está en
@@ -64,7 +64,7 @@ Para usar otras IPs (p. ej. completar las de los cores/hosts, o correrlo en otra
 1. **Mapa de topología en vivo** — los 14 nodos en la posición del diagrama. Verde = UP, rojo = DOWN, ámbar
    parpadeando = ALERT (switch con DROPs activos / objetivo bajo ataque). Clic en un nodo abre un panel con su
    detalle (contenedores, métricas, DROPs de ese switch).
-2. **Lanzador de ataques (1 clic)** — eliges VM origen (`host-jhon`/`host-bob`/`host-alice`), IP destino y perfil
+2. **Lanzador de ataques (1 clic)** — eliges VM origen (`vm-atacante`/`h1-profesor`/`h2-alumno`), IP destino y perfil
    (Nmap, SYN flood, sqlmap, ICMP). Botón rojo **STOP / KILL** que mata el proceso en la VM origen (`pkill`).
    Consola en vivo debajo con el `stdout` del ataque, línea por línea.
 3. **Monitor de DROPs** — tabla en vivo (IP bloqueada, switch, prioridad, paquetes descartados), leída de

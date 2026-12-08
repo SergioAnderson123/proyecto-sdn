@@ -4,7 +4,7 @@
 
 const NS = "http://www.w3.org/2000/svg";
 const W = 158, H = 58;                               // tamaño de la tarjeta de cada nodo
-const CLAVE_POS = "warroom.posiciones.v2";           // posiciones movidas a mano (se guardan en el navegador)
+const CLAVE_POS = "warroom.posiciones.v3";           // posiciones movidas a mano (se guardan en el navegador)
 const COLOR = { control: "#b45309", seguridad: "#1d4ed8", borde: "#15803d", core: "#15803d",
   acceso: "#0e7490", host: "#cf1f36", objetivo: "#6d28d9", nube: "#64748b" };
 const EST = { UP: "#16a34a", DOWN: "#dc2626", ALERT: "#d97706" };
@@ -21,7 +21,7 @@ const IC = {
 };
 function iconoDe(n) {
   if (n.id === "internet") return IC.cloud;
-  if (n.id === "host-jhon") return IC.skull;
+  if (n.id === "vm-atacante") return IC.skull;
   if (n.plano === "host") return IC.laptop;
   if (n.plano === "seguridad") return IC.shield;
   if (n.plano === "objetivo") return IC.db;
@@ -129,7 +129,7 @@ function moverNodo(id) {
     if (e.a === id) { e._el.setAttribute("x2", c.x); e._el.setAttribute("y2", c.y); }
   });
   dibujarGrupos();
-  if (id === "sw-edge") { quitarBadgeDrop(); actualizarFlujo(); }
+  if (id === "switch-borde") { quitarBadgeDrop(); actualizarFlujo(); }
 }
 function activarArrastre() {
   const svg = document.getElementById("svg");
@@ -207,7 +207,7 @@ function quitarResaltado() {
 }
 
 // flujo de ataque animado + badge DROP en el borde
-const RUTA_FLUJO = [["host-jhon", "sw-edge"], ["sw-edge", "sw-core-1"], ["sw-edge", "sw-core-2"], ["sw-core-1", "server"], ["sw-core-2", "server"]];
+const RUTA_FLUJO = [["vm-atacante", "switch-borde"], ["switch-borde", "sw-core-1"], ["switch-borde", "sw-core-2"], ["sw-core-1", "server"], ["sw-core-2", "server"]];
 function marca(de, a) { return ENLACES.find(e => (e.de === de && e.a === a) || (e.de === a && e.a === de)); }
 function actualizarFlujo() {
   const hayDrops = ultimoSnapshot && (ultimoSnapshot.drops || []).length > 0;
@@ -215,7 +215,7 @@ function actualizarFlujo() {
   quitarBadgeDrop();
   if (!atacando) return;
   // el primer tramo (atacante -> borde) siempre fluye; los de aguas abajo solo si aun no hay bloqueo
-  const e0 = marca("host-jhon", "sw-edge"); if (e0) e0._el.classList.add("flujo");
+  const e0 = marca("vm-atacante", "switch-borde"); if (e0) e0._el.classList.add("flujo");
   if (!hayDrops) {
     RUTA_FLUJO.slice(1).forEach(([de, a]) => { const e = marca(de, a); if (e) e._el.classList.add("flujo"); });
   } else {
@@ -223,8 +223,8 @@ function actualizarFlujo() {
   }
 }
 function badgeDrop() {
-  if (document.getElementById("badge-drop") || !NODOS["sw-edge"]) return;
-  const c = centro(NODOS["sw-edge"].datos);
+  if (document.getElementById("badge-drop") || !NODOS["switch-borde"]) return;
+  const c = centro(NODOS["switch-borde"].datos);
   const g = el("g", { id: "badge-drop", class: "drop-badge", transform: `translate(${c.x - 20},${c.y - 46})` });
   g.appendChild(el("rect", { width: 46, height: 18, rx: 4 }));
   const t = el("text", { x: 23, y: 13, "text-anchor": "middle" }); t.textContent = "DROP"; g.appendChild(t);

@@ -15,7 +15,7 @@ import mock_data      # noqa: E402
 def test_inventario_ejemplo_tiene_las_14_vms():
     inv = inventory.cargar_inventario(inventory.EJEMPLO)
     assert len(inv["vms"]) == 14
-    for n in ["node-ctrl-1", "node-sec-1", "sw-edge", "sw-core-1", "host-jhon", "host-bob", "host-alice", "server"]:
+    for n in ["node-ctrl-1", "node-sec-1", "switch-borde", "sw-core-1", "vm-atacante", "h1-profesor", "h2-alumno", "server"]:
         assert n in inv["vms"]
 
 
@@ -29,7 +29,7 @@ def test_destino_permitido_solo_acepta_redes_del_laboratorio():
 
 def test_hosts_atacantes_son_los_tres_hosts():
     inv = inventory.cargar_inventario(inventory.EJEMPLO)
-    assert set(inventory.hosts_atacantes(inv)) == {"host-jhon", "host-bob", "host-alice"}
+    assert set(inventory.hosts_atacantes(inv)) == {"vm-atacante", "h1-profesor", "h2-alumno"}
 
 
 def test_grafo_no_tiene_enlaces_a_nodos_inexistentes():
@@ -68,15 +68,15 @@ def test_mock_sin_ataque_no_tiene_drops_y_todo_up():
 
 def test_mock_con_ataque_genera_drops_crecientes_y_pone_en_alerta():
     est = mock_data.EstadoMock()
-    est.iniciar_ataque("host-jhon", "nmap", "10.0.0.10", "203.0.113.103")
+    est.iniciar_ataque("vm-atacante", "nmap", "10.0.0.10", "203.0.113.103")
     est.tick()
     p1 = est.tabla_drops()[0]["paquetes"] if est.tabla_drops() else None
     est.tick()
     drops = est.tabla_drops()
-    assert drops and any(d["switch"] == "sw-edge" for d in drops)
+    assert drops and any(d["switch"] == "switch-borde" for d in drops)
     assert est.estado_nodos()["server"] == "ALERT"
     # el contador del borde crece de un tick al otro
-    borde = [d for d in drops if d["switch"] == "sw-edge"][0]
+    borde = [d for d in drops if d["switch"] == "switch-borde"][0]
     assert borde["paquetes"] >= (p1 or 0)
 
 
@@ -89,14 +89,14 @@ def test_mock_salida_de_ataque_termina_y_empieza_por_el_comando():
 # ---------- validacion del lanzador (server, en MOCK_MODE) ----------
 def test_lanzar_rechaza_perfil_origen_y_destino_invalidos():
     import server
-    assert server.lanzar_ataque("host-jhon", "inexistente", "10.0.0.10")[0] is False
+    assert server.lanzar_ataque("vm-atacante", "inexistente", "10.0.0.10")[0] is False
     assert server.lanzar_ataque("server", "nmap", "10.0.0.10")[0] is False        # server no es un host atacante
-    assert server.lanzar_ataque("host-jhon", "nmap", "8.8.8.8")[0] is False        # destino fuera del lab
+    assert server.lanzar_ataque("vm-atacante", "nmap", "8.8.8.8")[0] is False        # destino fuera del lab
 
 
 def test_lanzar_y_detener_un_ataque_mock():
     import server
-    ok, _ = server.lanzar_ataque("host-bob", "nmap", "10.0.0.10")
-    assert ok and "host-bob" in server._ataques
-    ok2, _ = server.detener_ataque("host-bob")
+    ok, _ = server.lanzar_ataque("h1-profesor", "nmap", "10.0.0.10")
+    assert ok and "h1-profesor" in server._ataques
+    ok2, _ = server.detener_ataque("h1-profesor")
     assert ok2
