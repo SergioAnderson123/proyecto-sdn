@@ -465,6 +465,27 @@ policy_mapper`) para que el proceso relea `policy.yaml`/`policy.local.yaml` del 
 profesor (punto 6) — la conectividad de red ya no es el bloqueo. Avisar a Dani que lo de tabla 60/vigilante
 era una pista falsa, no hace falta que su equipo lo revise.
 
+### Login real del portal confirmado (8/12/2026, mismo día): el portal habla HTTPS, no HTTP — el `curl` de prueba fallaba por eso, no por la red
+
+Con la conectividad ya arreglada, `curl -s -i -d 'usuario=...&clave=...' http://10.0.0.60:8080/login` desde
+`h2` (en cuarentena) seguía sin dar ninguna respuesta (`curl: (52) Empty reply from server`). Se revisó el
+log en vivo del servicio (`ssh -p 5823 ...` al `server`, `journalctl -u r1-portal`) y se vio que el propio
+mensaje de arranque dice **"Portal cautivo en `https://10.0.0.60:8080`"**: el portal sirve HTTPS, y un
+`curl` sin TLS contra ese puerto se conecta a nivel TCP pero el servidor nunca llega a interpretar el
+request (espera un ClientHello) y cierra sin responder — de ahí el "Empty reply", y por eso el log ni
+registraba el intento.
+
+**No era un bug de la red ni del portal.** Repitiendo con HTTPS:
+```
+curl -vk --max-time 5 -d 'usuario=guest01&clave=guest123' https://10.0.0.60:8080/login
+```
+el login funcionó de punta a punta: `HTTP/1.0 200 OK`, página "Conectado — Hola, guest01 · Rol: Invitado ·
+método: Portal". El puerto SSH del `server` (`192.168.201.23`) es el **5823** por
+`docs/Table_IP_Ports_VNRT.pdf` (`ssh -p 5823 ubuntu@10.20.11.14`), no documentado antes en este archivo.
+
+**Queda pendiente:** el ascenso alumno→profesor (punto 6 de la lista de Dani) y avisar a Dani lo de la
+pista falsa de tabla 60/vigilante.
+
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 
 <details>
