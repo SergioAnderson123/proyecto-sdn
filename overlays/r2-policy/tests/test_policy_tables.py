@@ -307,7 +307,10 @@ def test_cuarentena_proactiva_descarta_en_tabla_99_sin_goto_hacia_tabla_60(pol):
     )
 
 
-def test_cuarentena_proactiva_respeta_lista_por_switch(pol):
+def test_cuarentena_proactiva_respeta_lista_por_switch(pol, monkeypatch):
+    # S1 es un DPID de prueba, no uno real de plan_arboles.NOMBRES: sin este monkeypatch nunca "esta en la lista"
+    # (_en_tabla_60 lo busca por nombre corto), y la prueba terminaria comparando dos ramas distintas de la funcion.
+    monkeypatch.setitem(pt._NOMBRES_SWITCHES, S1, "acc-1")
     dpid_no_enrutado = "of:00000000000000ff"
     lista = {**pol, "reenvio": "core-1,core-2,borde,acc-1,acc-2"}
     normal = {**pol, "reenvio": "normal"}
