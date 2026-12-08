@@ -26,12 +26,11 @@ de cada paso; si un puerto pasa de 500 pps, frena.
 Tras cambiar `.env` hay que **recrear** el mapper: `cd infra/ctrl && sudo docker compose up -d policy_mapper` (`docker restart` no relee variables).
 
 ## 2. Mapper y política
-1. `cd /home/ubuntu/proyecto-sdn-redesign && git pull` (si el clon diverge, copia de seguridad con `git branch backup-...` y `git stash`, luego `git reset --hard origin/redesign/arch-v2`).
-2. `sudo docker compose up -d policy_mapper` (o `restart` si solo cambió código). **Tira las sesiones.**
-3. `curl -s -X POST http://192.168.201.2:5000/policy/sync` (instala las tablas de rol: ~49 flujos en el borde y ~53 por acceso, 4 por núcleo).
-4. **Flujos viejos con `NORMAL`:** ONOS conserva el mismo id si solo cambió el tratamiento, así que `policy/sync` no los reemplaza. Borrarlos y sincronizar:
+1. Ejecutar `bash infra/ctrl/deploy_mapper_preserving_sessions.sh`. Actualiza por fast-forward, contrasta `/sessions` con ONOS, guarda un snapshot con permisos 0600 en `/var/lib/sdn-policy-mapper/sessions.json`, recrea solo `policy_mapper` y exige igualdad exacta MAC/flow_id tras el arranque. Si el preflight falla, no recrea el contenedor; si el arranque no puede validar todas las sesiones, se detiene antes de borrar flujos.
+2. El script termina con éxito solo si se conservan todas las sesiones del snapshot. La nueva sincronización del mapper corrige R2 de manera gradual; no se necesita forzar `/policy/sync`.
+3. **Flujos viejos con `NORMAL`:** inventariar primero; no hacer borrado masivo. Un reemplazo requiere confirmar DPID, ID y tratamiento:
    ```bash
-   curl -s -u onos:rocks http://192.168.201.2:8181/onos/v1/flows | python3 -c 'import sys,json; [print(f["deviceId"], f["id"]) for f in json.load(sys.stdin)["flows"] if f["appId"].endswith("r2") and "NORMAL" in json.dumps(f["treatment"])]' | while read d i; do curl -s -u onos:rocks -X DELETE "http://192.168.201.2:8181/onos/v1/flows/$d/$i" -o /dev/null -w "$d $i -> %{http_code}\n"; done; curl -s -X POST http://192.168.201.2:5000/policy/sync
+  curl -s -u onos:rocks http://192.168.201.2:8181/onos/v1/flows | python3 -c 'import sys,json; [print(f["deviceId"], f["id"], f.get("state"), f.get("priority"), json.dumps(f["treatment"], sort_keys=True)) for f in json.load(sys.stdin)["flows"] if f["appId"].endswith("r2") and "NORMAL" in json.dumps(f["treatment"])]'
    ```
 
 ## 3. Apps de ONOS (instalar en este orden, una vez por contenedor `onos` nuevo)

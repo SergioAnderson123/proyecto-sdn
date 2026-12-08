@@ -106,10 +106,24 @@ async def _expirar_sesiones_portal() -> None:
 
 @app.on_event("startup")
 async def _iniciar_sincronizacion() -> None:
-    # las sesiones están en memoria: los flujos de sesión que quedaron en ONOS ya no tienen dueño
-    n = await policy_tables.purgar_sesiones_huerfanas(ONOS_BASE_URL, ONOS_AUTH)
+    # Sin persistencia se mantiene el comportamiento previo. Con SESSION_STATE_FILE,
+    # se restauran solo sesiones cuyo flujo 40001 sigue ADDED y coincide con MAC,
+    # puerto y VLAN. Si el respaldo o ONOS no están disponibles, abortar antes de
+    # borrar flujos: es más seguro esperar que desconectar usuarios a ciegas.
+    if session_store._state_path:
+        sesiones_guardadas = session_store.load_snapshot()
+        sesiones_validas, _ = await policy_tables.flujos_de_sesion_validos(
+            sesiones_guardadas, ONOS_BASE_URL, ONOS_AUTH
+        )
+        session_store.replace_all(sesiones_validas)
+        print(f"  [R1 SESIONES] {len(sesiones_validas)}/{len(sesiones_guardadas)} restauradas tras validar sus flujos en ONOS")
+        # La validación exige que el inventario 40001 de ONOS coincida exactamente
+        # con el snapshot. No se ejecuta ningún DELETE en este modo de recuperación.
+        n = 0
+    else:
+        n = await policy_tables.purgar_sesiones_huerfanas(ONOS_BASE_URL, ONOS_AUTH)
     if n:
-        print(f"  [R2 SESIONES] {n} flujo(s) de sesión huérfanos eliminados al arrancar; los usuarios deben autenticar de nuevo")
+        print(f"  [R2 SESIONES] {n} flujo(s) huérfanos eliminados al arrancar")
     asyncio.create_task(_sincronizar_periodico())
     asyncio.create_task(_expirar_sesiones_portal())
     asyncio.create_task(_vigilar_puertos_de_sesion())

@@ -374,12 +374,13 @@ async def sincronizar(politica: dict, dpids: List[str], onos_url: str, auth: tup
     return resultado
 
 
-async def purgar_sesiones_huerfanas(onos_url: str, auth: tuple) -> int:
+async def purgar_sesiones_huerfanas(onos_url: str, auth: tuple, conservar_ids: Optional[set] = None) -> int:
     """Borra de ONOS los flujos de sesión que sobreviven a un reinicio del Policy Mapper o de la topología.
 
     Las sesiones viven en memoria del mapper pero sus flujos persisten en ONOS (y se reinstalan al reconectar un switch).
     Un flujo huérfano tiene prioridad sobre el EAPOL->controlador de R1: el supplicant del usuario nunca llega a
     autenticar y, peor, el tráfico seguiría pasando sin sesión. Tras un reinicio todos deben volver a autenticarse."""
+    conservar_ids = {(str(d), str(fid)) for d, fid in (conservar_ids or set())}
     borrados = 0
     async with httpx.AsyncClient() as client:
         try:
@@ -387,13 +388,55 @@ async def purgar_sesiones_huerfanas(onos_url: str, auth: tuple) -> int:
         except (httpx.RequestError, ValueError):
             return 0
         for f in flujos:
-            if es_flujo_de_sesion(f):
+            clave = (str(f.get("deviceId")), str(f.get("id")))
+            if es_flujo_de_sesion(f) and clave not in conservar_ids:
                 try:
                     r = await client.delete(f"{onos_url}/flows/{f['deviceId']}/{f['id']}", auth=auth, timeout=3.0)
                     borrados += 1 if r.status_code in (200, 204) else 0
                 except httpx.RequestError:
                     pass
     return borrados
+
+
+async def flujos_de_sesion_validos(sesiones: list, onos_url: str, auth: tuple) -> tuple:
+    """Valida contra ONOS el flujo de cada sesión antes de rehidratar el estado persistido.
+
+    Si ONOS no responde, lanza excepción: el arranque no debe borrar sesiones a ciegas.
+    Devuelve (sesiones_validas, pares (DPID, flow_id) a conservar). Ante una inconsistencia
+    falla antes de que el caller pueda purgar flujos.
+    """
+    async with httpx.AsyncClient() as client:
+        response = await client.get(f"{onos_url}/flows", auth=auth, timeout=8.0)
+        response.raise_for_status()
+        flows = response.json().get("flows", [])
+
+    por_id = {(str(f.get("deviceId")), str(f.get("id"))): f for f in flows}
+    validas = []
+    conservar = set()
+    for sesion in sesiones:
+        f = por_id.get((sesion.dpid, str(sesion.flow_id)))
+        if not f or f.get("state") not in ("ADDED", "PENDING_ADD") or int(f.get("tableId", -1)) != 0 or int(f.get("priority", -1)) != PRIO_SESION:
+            raise RuntimeError(f"No se puede recuperar la sesión {sesion.mac}: su flujo no está presente/activo en ONOS")
+        criterios = f.get("selector", {}).get("criteria", [])
+        mac = next((str(c.get("mac", "")).lower() for c in criterios if c.get("type") == "ETH_SRC"), "")
+        puerto = next((str(c.get("port", "")) for c in criterios if c.get("type") == "IN_PORT"), "")
+        if mac != sesion.mac.lower() or puerto != str(sesion.port):
+            raise RuntimeError(f"No se puede recuperar la sesión {sesion.mac}: MAC o puerto del flujo no coincide")
+        instrucciones = f.get("treatment", {}).get("instructions", [])
+        vlan = next((int(i["vlanId"]) for i in instrucciones if i.get("subtype") == "VLAN_ID" and i.get("vlanId") is not None), None)
+        destino = next((int(i["tableId"]) for i in instrucciones if i.get("type") == "TABLE" and i.get("tableId") is not None), None)
+        tiene_push = any(i.get("subtype") == "VLAN_PUSH" for i in instrucciones)
+        if not tiene_push or vlan != int(sesion.vlan) or destino != int(sesion.vlan):
+            raise RuntimeError(f"No se puede recuperar la sesión {sesion.mac}: VLAN del flujo no coincide")
+        validas.append(sesion)
+        conservar.add((sesion.dpid, str(sesion.flow_id)))
+    observados = {
+        (str(f.get("deviceId")), str(f.get("id")))
+        for f in flows if es_flujo_de_sesion(f)
+    }
+    if observados != conservar:
+        raise RuntimeError("El inventario de flujos 40001 no coincide con el respaldo; arranque cancelado sin borrar flujos")
+    return validas, conservar
 
 
 def dispositivos_incompletos(politica: dict, dpids: List[str], flujos_onos: List[dict]) -> List[str]:

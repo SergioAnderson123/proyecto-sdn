@@ -65,12 +65,14 @@ services:
       - PRESENCIA_TOKEN=${PRESENCIA_TOKEN:-}  # clave de la app campus-dhcp (aviso de equipo ausente); vacia = /sessions/ausente desactivado
       - PORTAL_MAX_INTENTOS=${PORTAL_MAX_INTENTOS:-5}                  # contrasenas incorrectas seguidas que bloquean la CUENTA (PORTAL_BLOQUEO_S, 900 s)
       - PORTAL_MAX_INTENTOS_EQUIPO=${PORTAL_MAX_INTENTOS_EQUIPO:-15}   # fallas desde un mismo EQUIPO (su MAC) que lo bloquean
+      - SESSION_STATE_FILE=/var/lib/policy_mapper/sessions.json        # persistencia protegida para recuperación sin logout
       - PYTHONPATH=/app:/r2_policy            # policy_tables, portal_auth y policy.yaml viven en overlays/r2-policy
     ports:
       - "5000:5000"
     volumes:
       - ../../apps/onos/policy_mapper:/app:ro
       - ../../overlays/r2-policy:/r2_policy:ro
+      - /var/lib/sdn-policy-mapper:/var/lib/policy_mapper
     networks:
       - sdn
     restart: unless-stopped
