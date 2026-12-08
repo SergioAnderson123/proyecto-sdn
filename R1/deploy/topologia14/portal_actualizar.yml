@@ -3,6 +3,9 @@
 # ORDEN: desplegar PRIMERO el mapper que acepta `ip` (docs/NOTA_PORTAL_MAC_POR_IP.md, de R1); con el mapper anterior el portal nuevo funciona igual que el viejo en capa 2 y en capa 3 sigue sin identificar al cliente.
 #   PLAYBOOK=portal_actualizar.yml ./lanzar.sh                       # copia el servidor nuevo (con copia de seguridad del anterior) y reinicia r1-portal
 #   PLAYBOOK=portal_actualizar.yml ./lanzar.sh -e accion=revertir    # vuelve al servidor anterior
+# ip_portal/puerto_portal (8-dic-2026): son solo para el paso de verificacion de abajo (el curl), no se escriben en ningun lado; deben coincidir con el
+# MAPPER_URL/PORTAL_IP/PORTAL_PUERTOS reales de /etc/systemd/system/r1-portal.service (hoy: ctrl-2 unico, 10.0.0.60:8080 - ver
+# docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md de redesign/arch-v2 para el detalle de por que cambiaron).
 - name: Actualizar el portal cautivo en el server
   hosts: server
   become: true
@@ -11,8 +14,8 @@
     accion: actualizar               # actualizar | revertir
     origen: "{{ playbook_dir }}/../../../R2/portal_cautivo"
     destino: /opt/portal
-    ip_portal: 10.0.0.10
-    puerto_portal: 8443
+    ip_portal: 10.0.0.60
+    puerto_portal: 8080
   tasks:
     - name: Volver al servidor anterior
       when: accion == 'revertir'

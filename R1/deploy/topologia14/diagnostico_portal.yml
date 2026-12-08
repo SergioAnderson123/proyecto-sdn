@@ -6,9 +6,9 @@
   become: true
   gather_facts: false
   vars:
-    ip_server: 10.0.0.10
-    puerto_portal: 8443
-    mapper_url: "http://192.168.201.254:5000"
+    ip_server: 10.0.0.60     # ctrl-2 unico (8-dic-2026): antes 10.0.0.10; ver docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md de redesign/arch-v2
+    puerto_portal: 8080      # antes 8443
+    mapper_url: "http://192.168.201.2:5000"    # ctrl-2; antes el gateway HA del cluster de 3 nodos (192.168.201.254)
   tasks:
     - name: Reunir los datos del portal
       ansible.builtin.shell:
