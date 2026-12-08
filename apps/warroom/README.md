@@ -72,6 +72,13 @@ Para usar otras IPs (p. ej. completar las de los cores/hosts, o correrlo en otra
 4. **Salud y telemetría** — estado del clúster ONOS (`/cluster`), contenedores de cada sensor (`docker ps`) y
    métricas del `r5-exporter` (`:9108/metrics`): alertas por minuto, paquetes capturados, tiempo de bloqueo.
 
+## Pantalla
+
+- **Izquierda:** lanzador de ataques, clúster ONOS y sensores.
+- **Mapa:** los nodos se arrastran (la posición queda guardada en el navegador), la rueda hace zoom y arrastrar el fondo
+  desplaza. «Ajustar vista» encuadra todo y «Restablecer posiciones» vuelve al diagrama original.
+- **Abajo:** tabla de DROPs con «Quitar» por IP, «Quitar todos» y exportar a Markdown; a la derecha consola, alertas e historial.
+
 ## Seguridad
 
 - **Ataques acotados.** Ningún perfil usa `--flood` sin límite: todos envían un número fijo de paquetes/puertos,

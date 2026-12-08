@@ -3,7 +3,8 @@
 // (/api/topologia, /events con snapshot/ataque/..., POST /api/ataque/*). No cambia ninguna logica del backend.
 
 const NS = "http://www.w3.org/2000/svg";
-const W = 158, H = 58, SX = 1.26, SY = 1.15;      // tamaño de tarjeta y escala de las posiciones logicas
+const W = 158, H = 58;                               // tamaño de la tarjeta de cada nodo
+const CLAVE_POS = "warroom.posiciones.v2";           // posiciones movidas a mano (se guardan en el navegador)
 const COLOR = { control: "#b45309", seguridad: "#1d4ed8", borde: "#15803d", core: "#15803d",
   acceso: "#0e7490", host: "#cf1f36", objetivo: "#6d28d9", nube: "#64748b" };
 const EST = { UP: "#16a34a", DOWN: "#dc2626", ALERT: "#d97706" };
@@ -59,20 +60,21 @@ function reloj() {
 }
 
 // ---------------------------------------------------------------- SVG
-function px(n) { return { x: n.x * SX, y: n.y * SY }; }
+function px(n) { return { x: n.x, y: n.y }; }
 function centro(n) { const p = px(n); return { x: p.x + W / 2, y: p.y + H / 2 }; }
 function el(tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
 
+let PORID = {};
 function dibujar(topo) {
   const porId = {}; topo.nodos.forEach(n => porId[n.id] = n);
+  PORID = porId;
+  const guardadas = leerPosiciones();
+  topo.nodos.forEach(n => { n.x0 = n.x; n.y0 = n.y; const g = guardadas[n.id]; if (g) { n.x = g[0]; n.y = g[1]; } });
   ENLACES = topo.enlaces;
   topo.nodos.forEach(n => { VECINOS[n.id] = new Set(); });
   topo.enlaces.forEach(e => { VECINOS[e.de].add(e.a); VECINOS[e.a].add(e.de); });
 
-  // grupos (contenedores de plano)
-  grupo(porId, ["node-ctrl-1", "node-ctrl-2", "node-ctrl-3"], "Plano de control");
-  grupo(porId, ["node-sec-1", "node-sec-2"], "Seguridad R5");
-  grupo(porId, ["sw-core-1", "sw-core-2", "sw-acc-1", "sw-acc-2"], "Core & acceso");
+  dibujarGrupos();
 
   // enlaces
   const gE = document.getElementById("enlaces");
@@ -95,12 +97,88 @@ function dibujar(topo) {
     const t = el("text", { class: "label", x: 46, y: n.nota ? 26 : 34 }); t.textContent = n.label; g.appendChild(t);
     if (n.nota) { const s = el("text", { class: "nota", x: 46, y: 40 }); s.textContent = n.nota; g.appendChild(s); }
     if (n.id !== "internet") g.appendChild(el("circle", { class: "led", cx: W - 13, cy: 14, r: 4, fill: "#a8b3c5" }));
-    g.addEventListener("click", () => abrirDrawer(n.id));
+    g.dataset.id = n.id;
     g.addEventListener("mouseenter", () => resaltar(n.id));
     g.addEventListener("mouseleave", quitarResaltado);
     gN.appendChild(g);
     NODOS[n.id] = { datos: n, g, led: g.querySelector(".led") };
   });
+  activarArrastre();
+  ajustarVista();
+}
+
+function dibujarGrupos() {
+  document.getElementById("grupos").replaceChildren();
+  grupo(PORID, ["node-ctrl-1", "node-ctrl-2", "node-ctrl-3"], "Plano de control");
+  grupo(PORID, ["node-sec-1", "node-sec-2"], "Seguridad R5");
+  grupo(PORID, ["sw-core-1", "sw-core-2", "sw-acc-1", "sw-acc-2"], "Core & acceso");
+}
+
+// ---------------------------------------------------------------- mover nodos, desplazar y hacer zoom
+let arrastre = null;
+function leerPosiciones() { try { return JSON.parse(localStorage.getItem(CLAVE_POS)) || {}; } catch (e) { return {}; } }
+function guardarPosiciones() {
+  const p = {}; Object.values(PORID).forEach(n => { if (n.x !== n.x0 || n.y !== n.y0) p[n.id] = [Math.round(n.x), Math.round(n.y)]; });
+  try { localStorage.setItem(CLAVE_POS, JSON.stringify(p)); } catch (e) { /* sin almacenamiento: solo dura la sesion */ }
+}
+function moverNodo(id) {
+  const n = PORID[id], c = centro(n);
+  NODOS[id].g.setAttribute("transform", `translate(${n.x},${n.y})`);
+  ENLACES.forEach(e => {
+    if (e.de === id) { e._el.setAttribute("x1", c.x); e._el.setAttribute("y1", c.y); }
+    if (e.a === id) { e._el.setAttribute("x2", c.x); e._el.setAttribute("y2", c.y); }
+  });
+  dibujarGrupos();
+  if (id === "sw-edge") { quitarBadgeDrop(); actualizarFlujo(); }
+}
+function activarArrastre() {
+  const svg = document.getElementById("svg");
+  const punto = ev => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+  svg.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0) return;
+    const g = ev.target.closest(".nodo"), p = punto(ev);
+    arrastre = { id: g ? g.dataset.id : null, cx: ev.clientX, cy: ev.clientY, movido: false, vb: vista(), escala: svg.getScreenCTM().a };
+    if (g) { const n = PORID[arrastre.id]; arrastre.dx = p.x - n.x; arrastre.dy = p.y - n.y; }
+    svg.setPointerCapture(ev.pointerId);
+  });
+  svg.addEventListener("pointermove", ev => {
+    if (!arrastre) return;
+    const dx = ev.clientX - arrastre.cx, dy = ev.clientY - arrastre.cy;
+    if (!arrastre.movido && Math.hypot(dx, dy) < 4) return;
+    arrastre.movido = true; svg.classList.add("arrastrando"); quitarResaltado();
+    if (arrastre.id) {
+      const p = punto(ev), n = PORID[arrastre.id];
+      n.x = p.x - arrastre.dx; n.y = p.y - arrastre.dy; moverNodo(arrastre.id);
+    } else {
+      const v = arrastre.vb; ponerVista(v.x - dx / arrastre.escala, v.y - dy / arrastre.escala, v.w, v.h);
+    }
+  });
+  const soltar = ev => {
+    if (!arrastre) return;
+    if (arrastre.id && !arrastre.movido && ev.type === "pointerup") abrirDrawer(arrastre.id);
+    else if (arrastre.id) guardarPosiciones();
+    arrastre = null; svg.classList.remove("arrastrando");
+  };
+  svg.addEventListener("pointerup", soltar); svg.addEventListener("pointercancel", soltar);
+  svg.addEventListener("wheel", ev => {
+    ev.preventDefault();
+    const p = punto(ev), v = vista(), f = ev.deltaY > 0 ? 1.1 : 1 / 1.1, w = v.w * f;
+    if (w < 400 || w > 5000) return;
+    ponerVista(p.x - (p.x - v.x) * f, p.y - (p.y - v.y) * f, w, v.h * f);
+  }, { passive: false });
+}
+function vista() { const b = document.getElementById("svg").viewBox.baseVal; return { x: b.x, y: b.y, w: b.width, h: b.height }; }
+function ponerVista(x, y, w, h) { document.getElementById("svg").setAttribute("viewBox", `${x} ${y} ${w} ${h}`); }
+function ajustarVista() {                              // encuadra todos los nodos, esten donde esten
+  const ns = Object.values(PORID); if (!ns.length) return;
+  const x0 = Math.min(...ns.map(n => n.x)) - 30, y0 = Math.min(...ns.map(n => n.y)) - 45;
+  const x1 = Math.max(...ns.map(n => n.x + W)) + 30, y1 = Math.max(...ns.map(n => n.y + H)) + 55;
+  ponerVista(x0, y0, x1 - x0, y1 - y0);
+}
+function restablecerPosiciones() {
+  try { localStorage.removeItem(CLAVE_POS); } catch (e) { /* nada que borrar */ }
+  Object.values(PORID).forEach(n => { n.x = n.x0; n.y = n.y0; moverNodo(n.id); });
+  ajustarVista();
 }
 
 function grupo(porId, ids, titulo) {
@@ -114,6 +192,7 @@ function grupo(porId, ids, titulo) {
 
 // hover: resalta los enlaces del nodo y atenua el resto
 function resaltar(id) {
+  if (arrastre) return;
   const vec = VECINOS[id] || new Set();
   for (const nid in NODOS) NODOS[nid].g.classList.toggle("apagado", nid !== id && !vec.has(nid) && nid !== "internet");
   NODOS[id].g.classList.remove("apagado"); NODOS[id].g.classList.add("resaltado");
@@ -187,7 +266,7 @@ function conectarSSE() {
   const es = new EventSource("/events");
   es.onopen = () => vivo(true); es.onerror = () => vivo(false);
   es.addEventListener("snapshot", e => aplicar(JSON.parse(e.data)));
-  es.addEventListener("ataque_inicio", e => { const d = JSON.parse(e.data); origenActivo = d.origen; atacando = true; botones(true); actualizarFlujo();
+  es.addEventListener("ataque_inicio", e => { const d = JSON.parse(e.data); origenActivo = d.origen; atacando = true; botones(true); actualizarFlujo(); verTab("consola");
     lineaConsola(`▶ ${d.perfil} desde ${d.origen} → ${d.destino}`, "cmd"); });
   es.addEventListener("ataque", e => lineaConsola(JSON.parse(e.data).linea));
   es.addEventListener("ataque_fin", e => { origenActivo = null; atacando = false; botones(false); actualizarFlujo(); lineaConsola("— fin —", "fin"); });
@@ -215,12 +294,15 @@ function aplicar(s) {
   tb.innerHTML = filas.map(d => {
     const clave = d.ip + "@" + d.switch, prev = dropsPrevios[clave];
     const nuevo = prev === undefined, sube = prev !== undefined && d.paquetes > prev;
-    return `<tr class="${nuevo ? "nuevo" : ""}"><td class="ip">${d.ip}</td><td>${d.switch}</td>` +
-      `<td class="num">${d.prioridad}</td><td class="num"><span class="paq-badge ${sube ? "sube" : ""}">${d.paquetes}</span></td></tr>`;
+    return `<tr class="${nuevo ? "nuevo" : ""}"><td class="ip">${d.ip}</td><td>${d.switch}</td><td>${d.firma || "–"}</td>` +
+      `<td class="num">${d.prioridad}</td><td class="num"><span class="paq-badge ${sube ? "sube" : ""}">${d.paquetes}</span></td>` +
+      `<td class="num">${d.mitigacion_ms != null ? d.mitigacion_ms + " ms" : "–"}</td>` +
+      `<td><button class="btn-fila" data-ip="${d.ip}" title="Quita el DROP de ${d.ip} en todos los switches">Quitar</button></td></tr>`;
   }).join("");
   dropsPrevios = {}; filas.forEach(d => dropsPrevios[d.ip + "@" + d.switch] = d.paquetes);
   document.getElementById("drops-n").textContent = filas.length ? filas.length : "";
   document.getElementById("drops-vacio").style.display = filas.length ? "none" : "block";
+  document.getElementById("btn-exportar").disabled = document.getElementById("btn-quitar-todos").disabled = !filas.length;
   // KPIs
   document.getElementById("kpi-nodos").textContent = up;
   const al = Object.values((s.telemetria || {}).sensores || {}).reduce((a, v) => a + (v.alertas_ultimo_minuto || 0), 0);
@@ -296,7 +378,7 @@ function lineaConsola(txt, clase) {
   else { d.className = clase || "l"; d.innerHTML = colorIPs(txt); }
   c.appendChild(d);
   while (c.children.length > 500) c.removeChild(c.firstChild);
-  c.scrollTop = c.scrollHeight;
+  const caja = document.getElementById("tab-consola"); caja.scrollTop = caja.scrollHeight;
 }
 function colorIPs(t) {
   return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/(\d{1,3}(?:\.\d{1,3}){3})/g, '<span class="ip">$1</span>');
@@ -333,23 +415,34 @@ function refrescarDrawer() {
       + mis.map(reglaHtml).join("")
       + `<button class="btn-export" onclick="exportarSwitch('${id}')">⬇ Exportar incidentes (.md)</button></div>`;
   }
+  else if (/^(borde|core|acceso)/.test(n.datos.plano)) html += "<div class='tarjeta'><h2>Reglas DROP en este switch</h2><div class='vacio'>Ninguna activa.</div></div>";
   if (!html) html = "<div class='vacio'>Sin detalle adicional para este nodo.</div>";
   document.getElementById("d-cuerpo").innerHTML = html;
 }
 
 // desbloquear una IP (accion de escritura; el DROP desaparece en el siguiente snapshot)
 function desbloquearIP(ip) {
+  if (!confirm(`¿Quitar el DROP de ${ip}? Se retira de todos los switches.`)) return;
+  pedirDesbloqueo(ip);
+}
+function quitarTodos() {
+  const ips = [...new Set(((ultimoSnapshot || {}).drops || []).map(d => d.ip))];
+  if (ips.length && confirm(`¿Quitar el DROP de ${ips.join(", ")}?`)) ips.forEach(pedirDesbloqueo);
+}
+function pedirDesbloqueo(ip) {
+  toast(`Quitando el bloqueo de ${ip}…`);
   fetch("/api/desbloquear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip }) })
     .then(r => r.json()).then(j => toast(j.ok ? `Desbloqueada ${ip}` : "Error: " + (j.mensaje || "")))
     .catch(() => toast("Error de red al desbloquear"));
 }
 
 // exportar los incidentes del switch como Markdown (para pegar en el informe)
+function exportarIncidentes() { exportarSwitch(null); }
 function exportarSwitch(id) {
-  const s = ultimoSnapshot || {}, mis = (s.drops || []).filter(d => d.switch === id);
-  let md = `# Incidentes en ${id}\n\nGenerado: ${new Date().toLocaleString()}\n\n`;
+  const s = ultimoSnapshot || {}, mis = (s.drops || []).filter(d => !id || d.switch === id);
+  let md = `# Incidentes en ${id || "todos los switches"}\n\nGenerado: ${new Date().toLocaleString()}\n\n`;
   mis.forEach(d => {
-    md += `## DROP ${d.ip}\n`;
+    md += `## DROP ${d.ip} en ${d.switch}\n`;
     if (d.firma) md += `- Ataque: ${d.firma}${d.sid ? ` (sid ${d.sid})` : ""}\n`;
     if (d.destino) md += `- Destino: ${d.destino}\n`;
     if (d.hora) md += `- Detectado: ${d.hora}\n`;
@@ -363,7 +456,7 @@ function exportarSwitch(id) {
   });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
-  a.download = `incidentes_${id}_${Date.now()}.md`; a.click();
+  a.download = `incidentes_${id || "todos"}_${Date.now()}.md`; a.click();
   URL.revokeObjectURL(a.href); toast("incidentes exportados");
 }
 
@@ -400,6 +493,14 @@ function reglaHtml(d) {
   h += "</div>";
   return h;
 }
+
+// ---------------------------------------------------------------- pestañas y botones de la tabla
+function verTab(nombre) {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("sel", b.dataset.tab === nombre));
+  ["consola", "alertas", "historial"].forEach(t => document.getElementById("tab-" + t).classList.toggle("oculto", t !== nombre));
+}
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => verTab(b.dataset.tab)));
+document.getElementById("drops").addEventListener("click", ev => { const b = ev.target.closest("button[data-ip]"); if (b) desbloquearIP(b.dataset.ip); });
 
 // ---------------------------------------------------------------- toast
 let toastT = null;

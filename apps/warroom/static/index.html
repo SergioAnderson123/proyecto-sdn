@@ -31,30 +31,22 @@
     </div>
   </header>
 
-  <!-- ============ CUERPO: MAPA + LATERAL ============ -->
+  <!-- ============ CUERPO: PANEL IZQUIERDO + (MAPA / DROPS + REGISTRO) ============ -->
   <main>
-    <div class="mapa">
-      <svg id="svg" viewBox="0 0 1620 850" preserveAspectRatio="xMidYMid meet">
-        <defs>
-          <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
-            <circle cx="1.5" cy="1.5" r="1.1" fill="#cdd5e3"></circle>
-          </pattern>
-        </defs>
-        <rect x="0" y="0" width="1620" height="850" fill="url(#dots)"></rect>
-        <g id="grupos"></g>
-        <g id="enlaces"></g>
-        <g id="nodos"></g>
-      </svg>
-      <div id="drawer" class="drawer glass">
-        <span class="cerrar" onclick="cerrarDrawer()">✕</span>
-        <h3 id="d-nombre"></h3>
-        <div id="d-sub" class="sub"></div>
-        <div id="d-cuerpo"></div>
-      </div>
-      <div id="toast" class="toast"></div>
-    </div>
-
     <aside class="lateral">
+      <div class="tarjeta glass lanzador">
+        <h2>⚡ Lanzador de ataques</h2>
+        <div class="dos-campos">
+          <div class="campo"><label>VM ORIGEN</label><select id="origen"></select></div>
+          <div class="campo"><label>IP DESTINO</label><input id="destino" class="mono" placeholder="10.0.0.10"></div>
+        </div>
+        <label class="et">PERFIL DE ATAQUE</label>
+        <div id="cards-perfil" class="cards-perfil"></div>
+        <div class="botones">
+          <button id="btn-lanzar" class="btn-lanzar" onclick="lanzar()">▶ LANZAR</button>
+          <button id="btn-stop" class="btn-stop" onclick="detener()" disabled>■ STOP</button>
+        </div>
+      </div>
       <div class="tarjeta glass">
         <h2>Clúster ONOS</h2>
         <div id="onos"></div>
@@ -63,55 +55,72 @@
         <h2>Sensores R5</h2>
         <div id="sensores"></div>
       </div>
-      <div class="tarjeta glass drops-card">
-        <h2>DROPs activos <span id="drops-n" class="cuenta"></span></h2>
-        <table>
-          <thead><tr><th>IP bloqueada</th><th>switch</th><th>prio</th><th>paq.</th></tr></thead>
-          <tbody id="drops"></tbody>
-        </table>
-        <div id="drops-vacio" class="vacio">— sin bloqueos activos —</div>
-      </div>
-      <div class="tarjeta glass">
-        <h2>Alertas recientes <span id="alertas-n" class="cuenta"></span></h2>
-        <div id="alertas-lista"></div>
-        <div id="alertas-vacio" class="vacio">— sin alertas recientes —</div>
-      </div>
-      <div class="tarjeta glass">
-        <h2>Historial de incidentes</h2>
-        <div id="historial"></div>
-        <div id="historial-vacio" class="vacio">— sin eventos aún —</div>
-      </div>
     </aside>
+
+    <section class="centro">
+      <div class="mapa glass">
+        <svg id="svg" viewBox="0 0 1470 620" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+              <circle cx="1.5" cy="1.5" r="1.1" fill="#cdd5e3"></circle>
+            </pattern>
+          </defs>
+          <rect x="-3000" y="-3000" width="8000" height="7000" fill="url(#dots)"></rect>
+          <g id="grupos"></g>
+          <g id="enlaces"></g>
+          <g id="nodos"></g>
+        </svg>
+        <div class="mapa-barra">
+          <span class="ayuda">Arrastra un nodo para moverlo · rueda: zoom · clic: detalle</span>
+          <button onclick="ajustarVista()">Ajustar vista</button>
+          <button onclick="restablecerPosiciones()">Restablecer posiciones</button>
+        </div>
+        <div id="drawer" class="drawer glass">
+          <span class="cerrar" onclick="cerrarDrawer()">✕</span>
+          <h3 id="d-nombre"></h3>
+          <div id="d-sub" class="sub"></div>
+          <div id="d-cuerpo"></div>
+        </div>
+        <div id="toast" class="toast"></div>
+      </div>
+
+      <div class="abajo">
+        <div class="panel glass drops-card">
+          <div class="panel-barra">
+            <h2>DROPs activos <span id="drops-n" class="cuenta"></span></h2>
+            <span class="acciones">
+              <button id="btn-exportar" onclick="exportarIncidentes()" disabled>⬇ Exportar .md</button>
+              <button id="btn-quitar-todos" class="peligro" onclick="quitarTodos()" disabled>Quitar todos</button>
+            </span>
+          </div>
+          <div class="panel-cuerpo">
+            <table>
+              <thead><tr><th>IP bloqueada</th><th>switch</th><th>ataque</th><th>prio</th><th>paq.</th><th>mitig.</th><th></th></tr></thead>
+              <tbody id="drops"></tbody>
+            </table>
+            <div id="drops-vacio" class="vacio">— sin bloqueos activos — cuando R5 bloquee una IP, aquí podrás quitar la regla —</div>
+          </div>
+        </div>
+
+        <div class="panel glass">
+          <div class="panel-barra">
+            <span class="tabs">
+              <button data-tab="consola" class="sel">Consola</button>
+              <button data-tab="alertas">Alertas <span id="alertas-n" class="cuenta"></span></button>
+              <button data-tab="historial">Historial</button>
+            </span>
+            <span class="acciones">
+              <button onclick="copiarConsola()" title="Copiar la consola">⧉ Copiar</button>
+              <button onclick="limpiarConsola()" title="Limpiar la consola">🗑 Limpiar</button>
+            </span>
+          </div>
+          <div id="tab-consola" class="panel-cuerpo consola mono"><div id="consola"></div></div>
+          <div id="tab-alertas" class="panel-cuerpo oculto"><div id="alertas-lista"></div><div id="alertas-vacio" class="vacio">— sin alertas recientes —</div></div>
+          <div id="tab-historial" class="panel-cuerpo oculto"><div id="historial"></div><div id="historial-vacio" class="vacio">— sin eventos aún —</div></div>
+        </div>
+      </div>
+    </section>
   </main>
-
-  <!-- ============ PIE: LANZADOR + TERMINAL ============ -->
-  <footer>
-    <div class="lanzador glass">
-      <h2>⚡ Lanzador de ataques <span class="sub-h">laboratorio</span></h2>
-      <div class="dos-campos">
-        <div class="campo"><label>VM ORIGEN</label><select id="origen"></select></div>
-        <div class="campo"><label>IP DESTINO</label><input id="destino" class="mono" placeholder="10.0.0.10"></div>
-      </div>
-      <label class="et">PERFIL DE ATAQUE</label>
-      <div id="cards-perfil" class="cards-perfil"></div>
-      <div class="botones">
-        <button id="btn-lanzar" class="btn-lanzar" onclick="lanzar()">▶ LANZAR</button>
-        <button id="btn-stop" class="btn-stop" onclick="detener()" disabled>■ STOP / KILL</button>
-      </div>
-    </div>
-
-    <div class="terminal glass">
-      <div class="term-bar">
-        <span class="sem r"></span><span class="sem a"></span><span class="sem v"></span>
-        <span class="term-titulo">consola · ataque en vivo</span>
-        <span class="term-acciones">
-          <button onclick="copiarConsola()" title="Copiar">⧉ Copiar</button>
-          <button onclick="limpiarConsola()" title="Limpiar">🗑 Limpiar</button>
-        </span>
-      </div>
-      <div id="consola" class="consola mono"></div>
-    </div>
-  </footer>
 </div>
 <script src="/static/app.js"></script>
 </body>

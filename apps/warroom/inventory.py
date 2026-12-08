@@ -48,21 +48,21 @@ def destino_permitido(inv, ip):
 # ------------------------------------------------------------------ grafo fijo del diagrama (posiciones en el lienzo)
 # plano: control | seguridad | borde | core | acceso | host | objetivo | nube.  x,y en un lienzo ~1240x720.
 NODOS = [
-    {"id": "internet",    "label": "Internet",    "plano": "nube",      "x": 70,   "y": 150},
-    {"id": "host-jhon",   "label": "host-jhon",    "plano": "host",      "x": 70,   "y": 330, "nota": "atacante externo"},
-    {"id": "sw-edge",     "label": "sw-edge",      "plano": "borde",     "x": 250,  "y": 300, "nota": "Gateway"},
-    {"id": "node-ctrl-1", "label": "node-ctrl-1",  "plano": "control",   "x": 330,  "y": 40},
-    {"id": "node-ctrl-2", "label": "node-ctrl-2",  "plano": "control",   "x": 470,  "y": 40},
-    {"id": "node-ctrl-3", "label": "node-ctrl-3",  "plano": "control",   "x": 610,  "y": 40},
-    {"id": "node-sec-1",  "label": "node-sec-1",   "plano": "seguridad", "x": 760,  "y": 40},
-    {"id": "node-sec-2",  "label": "node-sec-2",   "plano": "seguridad", "x": 900,  "y": 40},
-    {"id": "sw-core-1",   "label": "sw-core-1",    "plano": "core",      "x": 640,  "y": 300},
-    {"id": "sw-core-2",   "label": "sw-core-2",    "plano": "core",      "x": 900,  "y": 300},
-    {"id": "sw-acc-1",    "label": "sw-acc-1",     "plano": "acceso",    "x": 640,  "y": 470},
-    {"id": "sw-acc-2",    "label": "sw-acc-2",     "plano": "acceso",    "x": 900,  "y": 470},
-    {"id": "host-bob",    "label": "host-bob",     "plano": "host",      "x": 640,  "y": 620, "nota": "interno"},
-    {"id": "host-alice",  "label": "host-alice",   "plano": "host",      "x": 900,  "y": 620, "nota": "interno"},
-    {"id": "server",      "label": "server",       "plano": "objetivo",  "x": 1130, "y": 170, "nota": "objetivo"},
+    {"id": "internet",    "label": "Internet",    "plano": "nube",      "x": 20,   "y": 80},
+    {"id": "host-jhon",   "label": "host-jhon",    "plano": "host",      "x": 20,   "y": 265, "nota": "atacante externo"},
+    {"id": "sw-edge",     "label": "sw-edge",      "plano": "borde",     "x": 240,  "y": 265, "nota": "Gateway"},
+    {"id": "node-ctrl-1", "label": "node-ctrl-1",  "plano": "control",   "x": 360,  "y": 20},
+    {"id": "node-ctrl-2", "label": "node-ctrl-2",  "plano": "control",   "x": 535,  "y": 20},
+    {"id": "node-ctrl-3", "label": "node-ctrl-3",  "plano": "control",   "x": 710,  "y": 20},
+    {"id": "node-sec-1",  "label": "node-sec-1",   "plano": "seguridad", "x": 950,  "y": 20},
+    {"id": "node-sec-2",  "label": "node-sec-2",   "plano": "seguridad", "x": 1125,  "y": 20},
+    {"id": "sw-core-1",   "label": "sw-core-1",    "plano": "core",      "x": 600,  "y": 205},
+    {"id": "sw-core-2",   "label": "sw-core-2",    "plano": "core",      "x": 920,  "y": 205},
+    {"id": "sw-acc-1",    "label": "sw-acc-1",     "plano": "acceso",    "x": 600,  "y": 365},
+    {"id": "sw-acc-2",    "label": "sw-acc-2",     "plano": "acceso",    "x": 920,  "y": 365},
+    {"id": "host-bob",    "label": "host-bob",     "plano": "host",      "x": 600,  "y": 505, "nota": "interno"},
+    {"id": "host-alice",  "label": "host-alice",   "plano": "host",      "x": 920,  "y": 505, "nota": "interno"},
+    {"id": "server",      "label": "server",       "plano": "objetivo",  "x": 1250, "y": 265, "nota": "objetivo"},
 ]
 
 # kind: enlace | troncal | espejo | control | internet.  El espejo/control se dibujan punteados.
