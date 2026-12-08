@@ -5,7 +5,10 @@ Corre en la IP del portal (policy.yaml -> portal.ip, 10.0.0.60) y escucha en dos
   * 8083  el destino desviado: el switch reescribe hacia aquí el HTTP de un usuario sin sesión hacia 10.0.0.40:8003, y este puerto
           responde con una redirección (302) al formulario. Con sesión el flujo de R2 gana y el tráfico nunca llega aquí.
 
-La MAC del cliente se lee de la tabla ARP del portal (mismo segmento L2), nunca de lo que envía el cliente.
+La MAC del cliente se lee de la tabla ARP del portal (mismo segmento L2), nunca de lo que envía el cliente. Con la capa 3 (clientes en otra subred, detrás del gateway)
+el portal no es vecino de capa 2 del cliente y su ARP no la tiene: entonces el portal NO adivina nada, manda al Policy Mapper la IP de ORIGEN DE LA CONEXIÓN (la del
+socket, no ninguna que declare el cliente) junto con la MAC si la tiene, y es el mapper quien la resuelve con los hosts de ONOS (los rellena la app DHCP). Así el portal no
+necesita credenciales de ONOS. Requiere un mapper que acepte `ip` en /portal/login, /portal/logout y /portal/estado (docs/NOTA_PORTAL_MAC_POR_IP.md); uno anterior ignora `ip`.
 Sin dependencias fuera de la biblioteca estándar. Diseño: Tabler (MIT).
 
 HTTPS: con PORTAL_TLS_CERT y PORTAL_TLS_KEY (rutas a un certificado y su clave en PEM) todos los puertos hablan TLS 1.2+; sin ellas, HTTP
@@ -22,6 +25,7 @@ import os
 import ssl
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -83,13 +87,13 @@ def mac_de(ip):
     return None
 
 
-def llamar_mapper(ruta, cuerpo=None):
-    """(código HTTP, JSON) de una llamada al Policy Mapper; (0, {}) si no responde."""
+def llamar_mapper(ruta, cuerpo=None, espera=6):
+    """(código HTTP, JSON) de una llamada al Policy Mapper; (0, {}) si no responde en `espera` segundos."""
     req = urllib.request.Request(MAPPER + ruta, method="POST" if cuerpo is not None else "GET",
                                  data=None if cuerpo is None else json.dumps(cuerpo).encode(),
                                  headers={"Content-Type": "application/json", "X-Portal-Token": TOKEN})
     try:
-        with urllib.request.urlopen(req, timeout=6) as r:
+        with urllib.request.urlopen(req, timeout=espera) as r:
             return r.status, json.load(r)
     except urllib.error.HTTPError as e:
         try:
@@ -98,6 +102,35 @@ def llamar_mapper(ruta, cuerpo=None):
             return e.code, {}
     except Exception:  # noqa: BLE001 - el mapper caído se muestra como error, no tumba el portal
         return 0, {}
+
+
+CIERRE_ESTADOS_OK = ("cerrada", "sin_sesion")      # lo que contesta el mapper cuando ya no queda sesión del portal para ese equipo (idempotente)
+CIERRE_INTENTOS = int(os.getenv("PORTAL_CIERRE_INTENTOS", "3"))
+CIERRE_ESPERA_S = float(os.getenv("PORTAL_CIERRE_ESPERA_S", "8"))   # por intento: el mapper llegó a tardar entre 5 y 11 s en una transacción (24-nov), más que los 6 s de antes
+CIERRE_PAUSA_S = float(os.getenv("PORTAL_CIERRE_PAUSA_S", "0.5"))
+
+
+def cerrar_sesion_en_mapper(quien):
+    """Pide al mapper cerrar la sesión del portal y devuelve True SOLO si lo confirmó (`cerrada` o `sin_sesion`).
+
+    Antes el portal ignoraba la respuesta: si el mapper tardaba más que el tiempo de espera, la llamada se perdía, el portal redirigía igual y la persona creía haber
+    cerrado cuando su sesión (un docente elevado, por ejemplo) seguía abierta hasta vencer (24-nov-2026). Ahora reintenta (el cierre es idempotente) y, si no hay
+    confirmación, lo dice. Cualquier otra cosa (timeout, error HTTP, respuesta sin `status` conocido) cuenta como no confirmada."""
+    for intento in range(1, max(1, CIERRE_INTENTOS) + 1):
+        codigo, r = llamar_mapper("/portal/logout", quien, CIERRE_ESPERA_S)
+        if codigo == 200 and r.get("status") in CIERRE_ESTADOS_OK:
+            return True
+        print(f"[portal] cierre de sesión sin confirmar (intento {intento}/{CIERRE_INTENTOS}, mapper: {codigo or 'sin respuesta'})", flush=True)
+        if intento < CIERRE_INTENTOS:
+            time.sleep(CIERRE_PAUSA_S)
+    return False
+
+
+def pagina_cierre_fallido():
+    return pagina("No se pudo cerrar la sesión", """<div class="card card-md"><div class="card-body text-center">
+<span class="badge bg-red-lt mb-3">Sin confirmar</span><h2 class="card-title">No se pudo confirmar el cierre de su sesión</h2>
+<p class="text-secondary">Su sesión puede seguir abierta. Reintente; si el problema continúa, avise al soporte de la red.</p>
+<form method="post" action="/logout"><button class="btn btn-primary w-100" type="submit">Reintentar cierre de sesión</button></form></div></div>""")
 
 
 def destino_seguro(d):
@@ -183,8 +216,16 @@ class Manejador(BaseHTTPRequestHandler):
     def _redir(self, url):
         self._enviar(302, "", extra={"Location": url})
 
+    def _ip(self):
+        return self.client_address[0]
+
     def _mac(self):
-        return mac_de(self.client_address[0])
+        """La MAC del ARP del portal, solo si el cliente es vecino de capa 2; si no, None (el mapper la resolverá por la IP)."""
+        return mac_de(self._ip())
+
+    def _quien(self):
+        """Lo que se manda al mapper para identificar al equipo: la MAC del ARP (o vacía) y la IP de origen de la conexión."""
+        return {"mac": self._mac() or "", "ip": self._ip()}
 
     def do_GET(self):
         puerto = self.server.server_address[1]
@@ -199,36 +240,33 @@ class Manejador(BaseHTTPRequestHandler):
             original = f"http://{self.headers.get('Host', '10.0.0.40:8003')}{self.path}"
             return self._redir(f"{ESQUEMA}://{IP_PORTAL}:{PUERTO_PORTAL}/?" + urllib.parse.urlencode({"destino": original}))
         destino = destino_seguro(urllib.parse.parse_qs(consulta).get("destino", [""])[0])
-        mac = self._mac()
-        if mac:
-            _, r = llamar_mapper("/portal/estado?mac=" + urllib.parse.quote(mac))
-            if r.get("sesion"):
-                if ascenso_disponible(r["sesion"]):
-                    return self._enviar(200, pagina_ascenso(r["sesion"], destino))
-                return self._enviar(200, sesion_activa(r["sesion"], destino))
+        _, r = llamar_mapper("/portal/estado?" + urllib.parse.urlencode(self._quien()))
+        if r.get("sesion"):
+            if ascenso_disponible(r["sesion"]):
+                return self._enviar(200, pagina_ascenso(r["sesion"], destino))
+            return self._enviar(200, sesion_activa(r["sesion"], destino))
         self._enviar(200, formulario(destino))
 
     def do_POST(self):
         largo = int(self.headers.get("Content-Length") or 0)
         campos = {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(min(largo, 4096)).decode()).items()}
-        mac = self._mac()
+        quien = self._quien()
         if self.path == "/logout":
-            if mac:
-                llamar_mapper("/portal/logout", {"mac": mac})
-            return self._redir("/")
+            if cerrar_sesion_en_mapper(quien):
+                return self._redir("/")
+            return self._enviar(503, pagina_cierre_fallido())      # no se redirige como si nada: la sesión puede seguir abierta
         if self.path != "/login":
             return self._enviar(404, "no encontrado", "text/plain")
         destino = destino_seguro(campos.get("destino"))
-        if not mac:
-            return self._enviar(200, formulario(destino, "No se pudo identificar su equipo; reintente."))
-        codigo, r = llamar_mapper("/portal/login", {"usuario": campos.get("usuario", ""), "clave": campos.get("clave", ""), "mac": mac})
+        codigo, r = llamar_mapper("/portal/login", {"usuario": campos.get("usuario", ""), "clave": campos.get("clave", ""), **quien})
         if codigo == 200:
             return self._enviar(200, sesion_activa({"usuario": r["usuario"], "rol": r["rol"], "metodo": "Portal"}, destino))
         mensaje = (r.get("detail") if codigo else "El servicio de acceso no responde; intente más tarde.") or "No se pudo iniciar sesión."
-        _, estado = llamar_mapper("/portal/estado?mac=" + urllib.parse.quote(mac))
+        _, estado = llamar_mapper("/portal/estado?" + urllib.parse.urlencode(quien))
+        http = codigo if codigo in (401, 429) else 200           # 429: bloqueo temporal por intentos fallidos (lo decide el mapper)
         if (estado.get("sesion") or {}).get("ascenso_a"):       # equipo con sesión 802.1X: se vuelve a ofrecer subir de rol
-            return self._enviar(401 if codigo == 401 else 200, pagina_ascenso(estado["sesion"], destino, mensaje))
-        self._enviar(401 if codigo == 401 else 200, formulario(destino, mensaje))
+            return self._enviar(http, pagina_ascenso(estado["sesion"], destino, mensaje))
+        self._enviar(http, formulario(destino, mensaje))
 
     def log_message(self, fmt, *a):
         print(f"[portal] {self.client_address[0]}:{self.server.server_address[1]} {fmt % a}", flush=True)
