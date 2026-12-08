@@ -365,6 +365,32 @@ documentarlo y preguntarle a Dani/al equipo del vigilante antes de proponer un f
 en qué switch/puerto cuelga el server), o si `policy_tables` debe inyectar esa ruta directamente en tabla 60
 como parte de sus propios flujos del portal, sin depender del vigilante para esta MAC en particular.
 
+### Afinado del diagnóstico (8/12/2026, mismo día): no es solo la MAC virtual — el server entero no tiene
+### ninguna ruta en tabla 60 en los switches de acceso
+
+Al revisar cómo son las rutas reales en tabla 60 (para no proponer un fix a ciegas) se encontró que el
+mecanismo correcto YA existe y está bien configurado, pero no está produciendo ningún resultado:
+
+- `R2/policy/hosts_fijos.py` (`topologia14-deploy`) está pensado exactamente para esto: hosts que ONOS no
+  aprende solo (su propio docstring dice "el server con sus dos tarjetas, el portal").
+- `/etc/vigilante/hosts_fijos_capa3.json`, en vivo en ctrl-2, **coincide exactamente** con
+  `overlays/r2-policy/planes/hosts_fijos_capa3.json` de este repo: declara al host `server`
+  (`fa:16:3e:92:d3:e6`, `device: core-1`, `port: 5`) con `ip: 10.0.0.10` y `ips: [10.0.0.40, 10.0.0.50,
+  10.0.0.60]` — el `.60` del portal ya está ahí. No es un problema de sincronización del archivo.
+- `systemctl show vigilante-capa3 -p ExecStart` confirma que el servicio corre activo, apuntando a ese mismo
+  archivo (`--hosts-fijos /etc/vigilante/hosts_fijos_capa3.json`) y con `--aplicar`.
+- Aun así, `GET /onos/v1/flows/<dpid>` de `sw-acc-1` y `sw-acc-2` no tiene **ninguna** entrada en tabla 60 que
+  mencione ninguna de las 4 IPs del server (`10.0.0.10`, `.40`, `.50`, `.60`), ni por selector ni por
+  treatment. No es un problema específico del portal ni de su MAC virtual: el vigilante no está instalando
+  NINGUNA ruta hacia el server en tabla 60 de los switches de acceso, a pesar de tenerlo declarado
+  correctamente como host fijo.
+
+Esto descarta la hipótesis de "la MAC virtual nunca se aprende" como única causa (aunque sigue siendo cierta
+para esa MAC en particular) y apunta a algo más general en cómo el vigilante calcula o instala rutas para
+hosts fijos con varias IPs (`ips`) en los switches de acceso — justo el tipo de cosa que solo el equipo que
+mantiene `vigilante.py`/`recalculo.py`/`capa3.py` puede diagnosticar con certeza. Reporte enviado a Dani
+actualizado con este detalle.
+
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 
 <details>
