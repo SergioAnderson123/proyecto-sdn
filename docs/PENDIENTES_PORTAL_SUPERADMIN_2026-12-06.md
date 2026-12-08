@@ -248,6 +248,11 @@ todo el repo menos `tests/playground` (roto desde antes de esta sesión): 500 te
 
 ## Hallazgo (6/12/2026): el LDAP real de ctrl-1 y ctrl-2 no tiene cargada la base `dc=example,dc=org`
 
+**Superado (7/12/2026):** confirmado por Daniel (equipo de `topologia14-deploy`) que la arquitectura real es
+**ctrl-2 único** — ctrl-1 y ctrl-3 no se usan — y que el LDAP de ctrl-2 **sí** tiene la base cargada (7 usuarios,
+4 grupos de `estructura.ldif`; ver `docs/PROCEDIMIENTO_LEVANTAR_VNRT_ARCH_V2_CTRL2.md` §8). El hallazgo de abajo
+queda como referencia histórica de ctrl-1/ctrl-3, que ya no aplica al despliegue real.
+
 Al revisar si la vieja entrada de `superadmin01` (la de la v1, ya reemplazada en el repo por la plantilla
 comentada) había llegado a aplicarse en vivo con `ldapadd`, se encontró algo más serio: **no es que esa
 entrada exista y haya que corregirla — es que el directorio LDAP de ctrl-1 y ctrl-2 está vacío, ni siquiera
@@ -277,6 +282,37 @@ hoy fue con tests unitarios (LDAP mockeado), nunca contra el directorio real.
 **Pendiente, sin tocar nada en vivo todavía:** preparar y correr (con OK explícito, LDAP en vivo) el `ldapadd`
 de `estructura.ldif` en ctrl-1 — y confirmar antes si esto es intencional (¿nunca se corrió el bootstrap a
 propósito?) o si es un volumen de datos viejo/corrupto que conviene limpiar primero.
+
+## Hallazgo y fix (8/12/2026): el portal cautivo ya estaba desplegado, pero apuntaba a la arquitectura vieja
+
+Al retomar el plan de "portar el portal cautivo" se encontró que **ya está desplegado en vivo** en el `server`
+(`r1-portal.service`, `/opt/portal/server.py`) — no hacía falta construir nada nuevo. El código ahí es incluso
+**más nuevo** que la copia de `tests/playground/portal_cautivo/server.py` de este repo: ya manda al mapper la IP
+de origen de la conexión para identificar clientes de capa 3 (`docs/NOTA_PORTAL_MAC_POR_IP.md`, de
+`topologia14-deploy`), lo mismo que ya se portó al lado del mapper (`portal_auth.mac_de_ip`/`elegir_mac`).
+
+**El problema:** ese servicio seguía apuntando a la arquitectura de 3 nodos de antes de pasar a ctrl-2 único,
+y a la IP vieja del server:
+- `MAPPER_URL=http://192.168.201.254:5000` (el gateway HA del clúster) en vez de ctrl-2 (`192.168.201.2:5000`).
+- `PORTAL_IP=10.0.0.10` en vez de `10.0.0.60`, la que `overlays/r2-policy/policy.yaml` (`portal.ip`) ya declara.
+- `PORTAL_PUERTOS=8443,8083` en vez de `8080,8083` (el puerto del desvío, 8083, ya coincidía).
+
+Nadie lo había actualizado al mover la arquitectura a ctrl-2 único porque el `server` lo administra
+`topologia14-deploy` (otra rama, otro checkout: `R1/deploy/topologia14/portal_actualizar.yml` solo reemplaza
+`server.py`, no sus variables de entorno) y no hay ningún playbook ahí que las fije — probablemente se
+instaló a mano en algún momento y quedó con los valores del momento en que se instaló.
+
+**Fix aplicado (con el OK explícito de Gabriel en el chat, verificado antes y después con el medidor de
+tormenta de `docs/ESTADO_VNRT_ARCH_V2_L3_2026-12-07.md` §8 — sin cambio, ~1.2 pps):** se editaron las tres
+líneas `Environment=` de `/etc/systemd/system/r1-portal.service` a mano por SSH (sin pasar por ningún
+playbook, para no ampliar el cambio más de lo necesario) y se reinició el servicio. No se tocó LDAP, RADIUS
+ni el mapper — solo el proceso del portal. Verificado: escucha en `10.0.0.60:8080` y `:8083`, y
+`GET /portal/estado` contra `http://192.168.201.2:5000` responde `200`.
+
+**Pendiente:** llevar este mismo fix a un playbook de `topologia14-deploy` (o al menos documentarlo ahí) para
+que un redeploy futuro de `r1-portal` no vuelva a los valores viejos; y traer la versión más nueva de
+`server.py` (con la identificación por IP de capa 3) a `tests/playground/portal_cautivo/` en este repo, ya
+que hoy la copia de aquí está desactualizada respecto a la que realmente corre.
 
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 
