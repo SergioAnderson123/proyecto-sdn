@@ -10,3 +10,9 @@ alert tcp any any -> $HOME_NET [80,8001:8003,8101:8105] (msg:"LOCAL DDoS SYN dis
 alert tcp any any -> $HOME_NET any (msg:"LOCAL Escaneo sigiloso FIN"; flags:F; detection_filter:track by_src, count 30, seconds 5; classtype:attempted-recon; sid:9000040; rev:1; priority:2;)
 alert tcp any any -> $HOME_NET any (msg:"LOCAL Escaneo sigiloso NULL"; flags:0; detection_filter:track by_src, count 30, seconds 5; classtype:attempted-recon; sid:9000041; rev:1; priority:2;)
 alert tcp any any -> $HOME_NET any (msg:"LOCAL Escaneo sigiloso Xmas"; flags:FPU; detection_filter:track by_src, count 30, seconds 5; classtype:attempted-recon; sid:9000042; rev:1; priority:2;)
+
+# DPI (demo, informe previo Lab 7): sin MITM se sigue viendo el metadato de TLS (SNI) y el payload en claro de HTTP/DNS.
+# Cambiar "c2-demo.ejemplo-lab.test" por el dominio real que use el escenario de la demo.
+alert tls $HOME_NET any -> $EXTERNAL_NET any (msg:"LOCAL Conexion TLS a dominio C2 (SNI)"; tls.sni; content:"c2-demo.ejemplo-lab.test"; nocase; classtype:trojan-activity; sid:9000050; rev:1; priority:1;)
+alert dns $HOME_NET any -> any any (msg:"LOCAL Consulta DNS a dominio C2 (demo)"; dns.query; content:"c2-demo.ejemplo-lab.test"; nocase; classtype:trojan-activity; sid:9000051; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"LOCAL Archivo EICAR detectado en el cuerpo HTTP (DPI de payload)"; flow:established,to_client; file_data; content:"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"; classtype:trojan-activity; sid:9000052; rev:1; priority:1;)

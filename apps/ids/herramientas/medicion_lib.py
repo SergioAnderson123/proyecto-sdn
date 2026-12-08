@@ -38,7 +38,9 @@ def iso_a_epoch(ts):
 
 
 def leer_alertas(texto):
-    """Alertas de un eve-alerts.json (una por linea). Descarta lo que no sea una alerta valida. Devuelve dicts con epoch, src, dst, direction, sid, firma, sev."""
+    """Alertas de un eve-alerts.json (una por linea). Descarta lo que no sea una alerta valida. Devuelve dicts con
+    epoch, src, dst, src_port, dst_port, direction, sid, firma, sev. src_port/dst_port son None si la alerta no
+    los trae (p. ej. ICMP); se usan para distinguir eventos del mismo flujo en `eventos_unicos`, no para clasificar."""
     res = []
     for linea in (texto or "").splitlines():
         try:
@@ -46,11 +48,58 @@ def leer_alertas(texto):
             if ev.get("event_type") != "alert":
                 continue
             a = ev["alert"]
-            res.append({"epoch": iso_a_epoch(ev["timestamp"]), "src": ev["src_ip"], "dst": ev["dest_ip"], "direction": ev.get("direction"),
+            res.append({"epoch": iso_a_epoch(ev["timestamp"]), "src": ev["src_ip"], "dst": ev["dest_ip"],
+                        "src_port": ev.get("src_port"), "dst_port": ev.get("dest_port"), "direction": ev.get("direction"),
                         "sid": a.get("signature_id"), "firma": a.get("signature"), "sev": a.get("severity")})
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
     return res
+
+
+# ---------------------------------------------------------------- alertas unicas (deduplicar entre sensores)
+def clave_evento(a):
+    """Identifica una alerta como UN evento de red: mismo flujo (IP/puerto de origen y destino, protocolo implicito
+    en el sid) y firma. A proposito NO incluye el sensor ni la hora exacta: eso lo decide `eventos_unicos`, que es
+    quien junta dos alertas con la misma clave si ademas estan lo bastante cerca en el tiempo como para ser el
+    mismo paquete visto por los dos sensores (en vez de una repeticion real, por ejemplo otro puerto de un escaneo,
+    que trae un dst_port distinto y por lo tanto otra clave)."""
+    return (a.get("src"), a.get("src_port"), a.get("dst"), a.get("dst_port"), a.get("sid"))
+
+
+def eventos_unicos(alertas, ventana_s=0.5):
+    """Agrupa las alertas que son la MISMA deteccion vista por mas de un sensor en un solo evento, sin descartar
+    ninguna alerta original (cada evento guarda las alertas que lo formaron, con su 'sensor' si lo trae, para no
+    perder la procedencia). Nace porque los dos sensores de R5 reciben el mismo espejo: una alerta real aparece
+    dos veces (una por sensor) y sin esto 'cuantas alertas hubo' sale el doble de lo real.
+
+    Dos alertas se funden solo si tienen la MISMA clave_evento() (mismo flujo y firma) Y estan a `ventana_s`
+    segundos o menos una de otra (el reloj de cada sensor difiere unos milisegundos, nunca mas; ver
+    docs/handoff-vnrt-topologia.md). La misma clave separada por mas de `ventana_s` es una repeticion real (p. ej.
+    el mismo puerto escaneado dos veces en momentos distintos) y queda como un evento aparte.
+
+    Limite conocido: si de verdad llegan dos paquetes DISTINTOS con el mismo flujo y firma dentro de esa ventana
+    (p. ej. una inundacion que no varia el puerto de origen y dispara mas rapido que `ventana_s`), esta funcion no
+    puede distinguirlos de dos sensores viendo el mismo paquete: eve-alerts.json no trae un numero de secuencia de
+    paquete. Para ese caso se subestima el conteo; bajar `ventana_s` lo mitiga a costa de volver a contar por
+    separado alertas de sensores con mas desfase de reloj.
+
+    Devuelve una lista de dicts, en el orden en que aparecio cada evento: {clave, alerta (la primera, representativa),
+    alertas (todas las que lo formaron), sensores (conjunto de los sensores distintos que la vieron)}."""
+    por_clave = {}
+    eventos = []
+    for a in sorted(alertas, key=lambda a: a.get("epoch") if a.get("epoch") is not None else float("inf")):
+        clave = clave_evento(a)
+        grupo = por_clave.get(clave)
+        if (grupo is not None and a.get("epoch") is not None and grupo["alerta"].get("epoch") is not None
+                and abs(a["epoch"] - grupo["alerta"]["epoch"]) <= ventana_s):
+            grupo["alertas"].append(a)
+            if a.get("sensor"):
+                grupo["sensores"].add(a["sensor"])
+            continue
+        grupo = {"clave": clave, "alerta": a, "alertas": [a], "sensores": ({a["sensor"]} if a.get("sensor") else set())}
+        eventos.append(grupo)
+        por_clave[clave] = grupo
+    return eventos
 
 
 def atacante_de(alerta):

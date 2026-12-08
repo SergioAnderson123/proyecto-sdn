@@ -72,6 +72,64 @@ def test_tasas_y_suma_de_corridas():
     assert m.tasa_falsos_positivos({"total": 0, "falsas": 0, "otras": 0}) == (None, None)
 
 
+# ---------- alertas unicas (deduplicar entre sensores) ----------
+def alerta(src="203.0.113.103", dst="10.0.0.10", src_port=52482, dst_port=80, sid=9000002, epoch=1000.0, sensor=None):
+    d = {"src": src, "dst": dst, "src_port": src_port, "dst_port": dst_port, "sid": sid, "firma": "f", "sev": 2, "epoch": epoch}
+    if sensor:
+        d["sensor"] = sensor
+    return d
+
+
+def test_clave_evento_identifica_el_mismo_flujo_y_firma():
+    assert m.clave_evento(alerta()) == m.clave_evento(alerta(sensor="node-sec-2"))
+    assert m.clave_evento(alerta(dst_port=81)) != m.clave_evento(alerta(dst_port=80))
+
+
+def test_eventos_unicos_funde_la_misma_alerta_vista_por_los_dos_sensores():
+    # la MISMA alerta, una copia por sensor, con el reloj de cada uno a unos milisegundos de diferencia
+    a1 = alerta(epoch=1000.000, sensor="node-sec-1")
+    a2 = alerta(epoch=1000.012, sensor="node-sec-2")
+    eventos = m.eventos_unicos([a1, a2])
+    assert len(eventos) == 1
+    assert eventos[0]["sensores"] == {"node-sec-1", "node-sec-2"}
+    assert eventos[0]["alertas"] == [a1, a2]          # no se descarta ninguna de las dos (procedencia conservada)
+
+
+def test_eventos_unicos_no_funde_dos_puertos_distintos_de_un_escaneo():
+    # mismo origen, mismo sid, pero cada paquete de un escaneo tiene un dst_port distinto: son eventos DISTINTOS
+    a1 = alerta(dst_port=80, epoch=1000.000)
+    a2 = alerta(dst_port=81, epoch=1000.001)
+    eventos = m.eventos_unicos([a1, a2])
+    assert len(eventos) == 2
+
+
+def test_eventos_unicos_no_funde_el_mismo_flujo_separado_en_el_tiempo():
+    # la misma clave, pero a mas de la ventana: es una repeticion real (p. ej. el mismo puerto escaneado dos veces)
+    a1 = alerta(epoch=1000.0)
+    a2 = alerta(epoch=1002.0)
+    eventos = m.eventos_unicos([a1, a2], ventana_s=0.5)
+    assert len(eventos) == 2
+    assert eventos[0]["alertas"] == [a1] and eventos[1]["alertas"] == [a2]
+
+
+def test_eventos_unicos_la_ventana_es_configurable():
+    a1, a2 = alerta(epoch=1000.0), alerta(epoch=1000.4)
+    assert len(m.eventos_unicos([a1, a2], ventana_s=0.5)) == 1
+    assert len(m.eventos_unicos([a1, a2], ventana_s=0.1)) == 2
+
+
+def test_eventos_unicos_sin_sensor_ni_epoch_no_revienta():
+    sin_sensor = {"src": "203.0.113.103", "dst": "10.0.0.10", "src_port": 1, "dst_port": 2, "sid": 9000002}
+    eventos = m.eventos_unicos([sin_sensor, sin_sensor])
+    assert len(eventos) == 2 and eventos[0]["sensores"] == set()     # sin epoch, cada una es su propio evento
+
+
+def test_eventos_unicos_tres_sensores_o_mas_cuentan_una_sola_vez():
+    alertas = [alerta(epoch=1000.0 + i * 0.01, sensor=s) for i, s in enumerate(["node-sec-1", "node-sec-2", "node-sec-3"])]
+    eventos = m.eventos_unicos(alertas)
+    assert len(eventos) == 1 and len(eventos[0]["alertas"]) == 3 and eventos[0]["sensores"] == {"node-sec-1", "node-sec-2", "node-sec-3"}
+
+
 # ---------- escalabilidad ----------
 def test_resumen_escala_cuenta_la_primera_vez_que_se_bloquea_cada_ip():
     esperadas = [f"198.18.0.{i}" for i in range(1, 5)]
