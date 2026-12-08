@@ -20,7 +20,7 @@ Al salir hacia la red se quita la etiqueta VLAN (VLAN_POP): los hosts no hablan 
 Las funciones `flujos_*` son puras (sin red) para poder probarlas; `sincronizar` las envía a ONOS por REST.
 """
 import os
-from collections import Counter
+import json
 from datetime import date
 from typing import Dict, List, Optional
 
@@ -270,6 +270,20 @@ def flujos_cuarentena(politica: dict, dpid: str) -> List[dict]:
     tabla = tabla_cuarentena(politica)
     if tabla is None:
         return []
+    # Con reenvío proactivo, la tabla de cuarentena (99) no puede usar
+    # _salida(): esta manda al tráfico permitido a la tabla 60 y OpenFlow
+    # solo permite goto_table hacia un número mayor. ARP y portal ya tienen
+    # reglas de excepción en tabla 0 que llevan al árbol (tabla 60). Por ello,
+    # en modo proactivo la tabla 99 solo necesita el DROP por defecto.
+    if _en_tabla_60(politica, dpid) and tabla >= TABLA_PROACTIVA:
+        return [
+            _base(dpid, 0, PRIO_CUARENTENA, [], [
+                {"type": "L2MODIFICATION", "subtype": "VLAN_PUSH", "ethernetType": "0x8100"},
+                {"type": "L2MODIFICATION", "subtype": "VLAN_ID", "vlanId": tabla},
+                {"type": "TABLE", "tableId": tabla},
+            ]),
+            _base(dpid, tabla, 0, [], []),
+        ]
     vlan = {"type": "VLAN_VID", "vlanId": tabla}
     flujos = [_base(dpid, 0, PRIO_CUARENTENA, [], [
         {"type": "L2MODIFICATION", "subtype": "VLAN_PUSH", "ethernetType": "0x8100"},
@@ -385,9 +399,41 @@ async def purgar_sesiones_huerfanas(onos_url: str, auth: tuple) -> int:
 def dispositivos_incompletos(politica: dict, dpids: List[str], flujos_onos: List[dict]) -> List[str]:
     """Switches a los que les faltan flujos de R2 (pura: recibe los flujos que ONOS tiene bajo el appId de R2).
 
-    Reenviar siempre todo ponía los flujos en PENDING_ADD y reiniciaba sus contadores en cada admisión y cada 15 s."""
-    presentes = Counter(f["deviceId"] for f in flujos_onos if f.get("state") == "ADDED")
-    return [d for d in dpids if presentes[d] < len(flujos_dispositivo(politica, d))]
+    Reenviar siempre todo ponía los flujos en PENDING_ADD y reiniciaba sus contadores en cada admisión y cada 15 s.
+    Se exige que cada flujo esperado exista en estado ADDED y con el mismo tratamiento: un flujo viejo o pendiente
+    con el mismo selector no hace que el switch parezca completo."""
+    def canonizar_selector(selector: dict) -> str:
+        criterios = []
+        for criterio in selector.get("criteria", []):
+            c = dict(criterio)
+            if c.get("type") == "ETH_TYPE" and c.get("ethType"):
+                c["ethType"] = hex(int(str(c["ethType"]), 16))
+            criterios.append(c)
+        criterios.sort(key=lambda c: json.dumps(c, sort_keys=True, separators=(",", ":")))
+        return json.dumps(criterios, sort_keys=True, separators=(",", ":"))
+
+    def canonizar_tratamiento(tratamiento: dict) -> str:
+        t = dict(tratamiento)
+        t["instructions"] = [dict(i) for i in t.get("instructions", [])]
+        # ONOS añade `deferred: []` al serializar reglas aunque el cliente no
+        # lo envíe; no cambia el tratamiento del paquete.
+        t.pop("deferred", None)
+        for instruccion in t.get("instructions", []):
+            if instruccion.get("type") == "TABLE" and "tableId" in instruccion:
+                instruccion["tableId"] = str(instruccion["tableId"])
+        return json.dumps(t, sort_keys=True, separators=(",", ":"))
+
+    def firma(f: dict) -> tuple:
+        return (
+            f.get("deviceId"), int(f.get("tableId", -1)), int(f.get("priority", -1)),
+            canonizar_selector(f.get("selector", {})),
+            canonizar_tratamiento(f.get("treatment", {})),
+        )
+
+    presentes = {firma(f) for f in flujos_onos if f.get("state") == "ADDED"}
+    return [d for d in dpids if any(
+        firma(esperado) not in presentes for esperado in flujos_dispositivo(politica, d)
+    )]
 
 
 async def faltantes(politica: dict, dpids: List[str], onos_url: str, auth: tuple) -> List[str]:

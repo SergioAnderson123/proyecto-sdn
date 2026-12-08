@@ -125,7 +125,7 @@ def test_solo_los_flujos_de_sesion_se_consideran_huerfanos():
 
 # ---------- solo se reenvía lo que falta (evita PENDING_ADD y el reinicio de contadores) ----------
 def _flujos_onos(pol, dpid, estado="ADDED", quitar=0):
-    f = [{"deviceId": dpid, "state": estado} for _ in pt.flujos_dispositivo(pol, dpid)]
+    f = [{**flujo, "state": estado} for flujo in pt.flujos_dispositivo(pol, dpid)]
     return f[quitar:]
 
 
@@ -141,6 +141,12 @@ def test_reenvia_solo_al_switch_al_que_le_faltan(pol):
 
 def test_los_flujos_pendientes_no_cuentan_como_instalados(pol):
     assert pt.dispositivos_incompletos(pol, [S1], _flujos_onos(pol, S1, estado="PENDING_ADD")) == [S1]
+
+
+def test_un_flujo_agregado_con_tratamiento_viejo_no_cuenta_como_instalado(pol):
+    onos = _flujos_onos(pol, S1)
+    onos[0]["treatment"] = {"instructions": [{"type": "NOACTION"}]}
+    assert pt.dispositivos_incompletos(pol, [S1], onos) == [S1]
 
 
 def test_un_switch_nuevo_sin_flujos_se_detecta(pol):
@@ -284,6 +290,35 @@ def test_sin_la_seccion_cuarentena_no_hay_cuarentena(pol):
 def test_una_tabla_de_cuarentena_distinta_se_respeta(pol):
     otra = {**pol, "cuarentena": {"tabla": 77}}
     assert pt.tabla_cuarentena(otra) == 77 and {f["tableId"] for f in pt.flujos_cuarentena(otra, S1)} == {0, 77}
+
+
+def test_cuarentena_proactiva_descarta_en_tabla_99_sin_goto_hacia_tabla_60(pol):
+    proactiva = {**pol, "reenvio": "proactivo"}
+    flujos = pt.flujos_cuarentena(proactiva, S1)
+    cuarentena = [f for f in flujos if f["tableId"] == 99]
+    assert len(cuarentena) == 1
+    assert cuarentena[0]["priority"] == 0
+    assert cuarentena[0]["treatment"]["instructions"] == []
+    assert all(
+        int(i["tableId"]) > int(f["tableId"])
+        for f in flujos
+        for i in f["treatment"]["instructions"]
+        if i["type"] == "TABLE"
+    )
+
+
+def test_cuarentena_proactiva_respeta_lista_por_switch(pol):
+    dpid_no_enrutado = "of:00000000000000ff"
+    lista = {**pol, "reenvio": "core-1,core-2,borde,acc-1,acc-2"}
+    normal = {**pol, "reenvio": "normal"}
+    assert pt.flujos_cuarentena(lista, S1) == [
+        f for f in pt.flujos_cuarentena({**lista, "reenvio": "proactivo"}, S1)
+        if f["tableId"] == 0
+    ] + [
+        next(f for f in pt.flujos_cuarentena({**lista, "reenvio": "proactivo"}, S1)
+             if f["tableId"] == 99 and f["priority"] == 0)
+    ]
+    assert pt.flujos_cuarentena(lista, dpid_no_enrutado) == pt.flujos_cuarentena(normal, dpid_no_enrutado)
 
 
 # ---- fase E: reenvio: proactivo (docs/DISENO_FASE_E.md) ----
