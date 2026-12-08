@@ -335,9 +335,35 @@ solo troncales). Cuatro tests de `overlays/r2-policy/tests/test_policy_tables.py
 de que el DPID de prueba `S1` coincidiera con el valor real de `policy.yaml`; se desacoplaron con
 `monkeypatch.setitem(pol["portal"], "switches", [S1])` para que no vuelva a pasar lo mismo si cambia otra vez.
 
-**Pendiente, con OK explícito ya dado por Gabriel para el cambio de código, pero AÚN sin aplicar en vivo:**
-el mapper de ctrl-2 necesita releer `policy.yaml` y resincronizar (`POST /policy/sync`) para que estos flujos
-nuevos se instalen de verdad en `sw-acc-1`/`sw-acc-2`. Falta correrlo y volver a probar el login de invitado.
+**Aplicado en vivo (8-dic-2026):** `git pull` en ctrl-2 + `infra/ctrl/deploy_mapper_preserving_sessions.sh`
+(conservó la única sesión activa) + `POST /policy/sync` forzado — el sync automático de 15 s no bastó (ver
+siguiente hallazgo sobre por qué); forzado, instaló 57 flujos nuevos en `sw-acc-1` y `sw-acc-2`. Confirmado
+con una lectura de `GET /onos/v1/flows` que el flujo ARP+portal de tabla 0 **sí** quedó en ambos switches.
+
+## Hallazgo (8/12/2026, mismo día): la MAC virtual del portal nunca llega a tener ruta en la tabla 60 (reenvío proactivo)
+
+Con el flujo de tabla 0 ya instalado en los switches de acceso reales, la prueba end-to-end seguía fallando:
+desde `h2` (en cuarentena), tanto `nc -zv 10.0.0.60 8080` como un login real seguían dando timeout — no 401,
+no rechazo de la app, directamente nada responde.
+
+**Causa:** con `reenvio: proactivo` activo (`policy.local.yaml`, los 5 switches en tabla 60), el flujo de
+tabla 0 del portal no entrega el paquete por `OUTPUT NORMAL` (flooding L2) — hace `GOTO TABLE 60`, la tabla
+de árboles unicast que calcula e instala **el vigilante de capa 3** (`topologia14-deploy`,
+`68_vigilante_capa3_servicio.yml`), a partir de las MAC que aprende viendo tráfico real. La MAC del portal
+(`02:00:00:00:00:60`, `portal.mac` en `policy.yaml`) es **virtual**: ningún NIC real la transmite nunca, así
+que el vigilante no tiene forma de "aprenderla" — nunca le calcula una ruta. Se confirmó leyendo
+`GET /onos/v1/flows/<dpid>` de `sw-acc-1` y `sw-acc-2`: cero entradas en tabla 60 que mencionen esa MAC.
+
+**Por qué no es un bug de R2-policy, y por qué no se tocó nada:** `policy_tables.flujos_portal()` hace su
+parte (tabla 0: deja pasar ARP y TCP hacia el portal) y confía en que algo más abajo (tabla 60) ya sepa cómo
+entregarlo — eso es responsabilidad del vigilante, que vive en `topologia14-deploy`, no en este repo. Arreglar
+esto a ciegas (agregando una ruta estática desde R2-policy, o tocando el vigilante) sin que el equipo que lo
+mantiene lo sepa podría chocar con cómo calculan los árboles o con otra ruta que ya exista. **Gabriel decidió
+documentarlo y preguntarle a Dani/al equipo del vigilante antes de proponer un fix.**
+
+**Pendiente:** decidir con el equipo si el vigilante debe recibir una ruta estática para `portal.mac` (sabe
+en qué switch/puerto cuelga el server), o si `policy_tables` debe inyectar esa ruta directamente en tabla 60
+como parte de sus propios flujos del portal, sin depender del vigilante para esta MAC en particular.
 
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 
