@@ -21,19 +21,23 @@ de recursos, seguridad perimetral), no como carpetas.
 ```
 infra/      Un compose por rol de VM, sin fases por requerimiento
   ctrl/                 ONOS, OpenLDAP, Policy Mapper, FreeRADIUS (./up.sh levanta los 3 nodos ctrl-1/2/3)
-  ids/                  Los dos sensores IDS (Suricata + integrador); topologia.yaml describe cores/puertos/NIC
+  ids/                  Los dos sensores IDS (Suricata + integrador + exporter); topologia.yaml describe cores/puertos/NIC
+  monitoring/           Prometheus + Grafana de R5 (lee el exporter de cada sensor)
   core/                 sw-core-1/2 en contenedor (equivalente de laboratorio a las VM sw-core-* de VNRT)
   server/               Los "servicios" de la matriz de roles (virtual_library, grade_system, etc.), uno por contenedor
 apps/       Código de cada servicio, montado como volumen por su compose en infra/
   onos/policy_mapper/    El Policy Mapper (FastAPI): sesiones, portal, ascenso, Session Manager, eventos
   radius/                FreeRADIUS (raddb)
-  ids/                   Integrador hacia ONOS + Suricata
+  ids/                   Integrador hacia ONOS + Suricata; herramientas/ (verificacion y mediciones de R5)
+  warroom/               War Room: tablero SOC de R5 (topologia viva, ataques de laboratorio, DROPs e incidentes)
+  tablero/               Tablero de alertas y bloqueos de R5 (version simple, anterior al War Room)
 overlays/   Configuración/política que se monta sobre los apps de arriba
   r1-ldap/               Estructura LDAP (ldif)
   r2-policy/             policy.yaml, policy_tables.py, portal_auth.py, vigilante.py (reenvío proactivo), tests/
   r5-ids/                Reglas de Suricata (local.rules)
   prioridades.yaml       Mapa único de prioridades OpenFlow entre R1/R2/R5
 tests/      Pruebas que no viven junto a su app/overlay
+  lab7-r5/               Pruebas unitarias de R5 en bash (Lab 7): r5_01.sh ... r5_06.sh
   playground/            Código de milestones R1/R2/R5 ya retirados del repo (portal_cautivo, agente 802.1X,
                          slice.py, supplicants, mab_vm): no es parte del despliegue real en infra/apps/overlays,
                          pero sigue teniendo pruebas y sirve de referencia/base para retomar esas piezas.
@@ -74,7 +78,14 @@ python3 apps/ids/integrador/r5ctl.py desbloquear 10.0.1.100   # falso positivo
 Usa las mismas variables de entorno que el integrador. Tras `desbloquear`, el integrador olvida la IP en su
 próxima reconciliación (`RECONCILE_SEC`, 10 s por defecto) y vuelve a bloquearla si reincide.
 
-(El laboratorio con Grafana/EveBox/panel de escenarios que hubo en versiones anteriores del proyecto ya no
-está en este repo: no hay ningún `docker-compose` de ese stack en `redesign/arch-v2`.)
+## War Room de R5
+
+```
+MOCK_MODE=1 python3 apps/warroom/server.py        # simulado, sin tocar ninguna VM  -> http://localhost:8800/
+R5_PASS=... python3 apps/warroom/server.py        # modo real (desde switch-borde); ver apps/warroom/README.md
+```
+
+Monitoreo opcional: `cd infra/ids && docker compose --profile monitoring up -d exporter` en cada sensor, y
+`cd infra/monitoring && docker compose up -d`. Guia de despliegue de los sensores: `docs/R5_DESPLIEGUE.md`.
 
 No subir credenciales al repo: usar variables de entorno.

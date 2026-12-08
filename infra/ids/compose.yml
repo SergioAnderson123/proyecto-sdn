@@ -51,6 +51,26 @@ services:
       - suricata
     restart: unless-stopped
 
+  # Métricas Prometheus de ESTE sensor (puerto 9108): solo lee ONOS, eve-alerts.json y state.json; no instala ni borra nada.
+  # Opcional (profile "monitoring"): docker compose --profile monitoring up -d exporter
+  # Lo scrapea el Prometheus central (ver infra/monitoring/), que apunta a la IP de este sensor en topologia.yaml.
+  exporter:
+    image: r5-integrador:local
+    container_name: r5-exporter
+    profiles: ["monitoring"]
+    command: ["python3", "-u", "/opt/r5/codigo/exporter.py"]
+    environment: *r5-env
+    volumes:
+      - ../../apps/ids/integrador:/opt/r5/codigo:ro
+      - suricata-log:/var/log/suricata:ro
+      - integrador-state:/var/lib/integrador:ro
+      - ${TOPOLOGIA_ARCHIVO:?lo define up.sh}:/opt/r5/topologia.yaml:ro
+    ports:
+      - "9108:9108"
+    depends_on:
+      - integrador
+    restart: unless-stopped
+
   # Instalador del espejo selectivo en los cores (una vez; es permanente e idempotente: instalarlo desde los dos sensores es inocuo).
   # Se ejecuta con: docker compose run --rm espejo     Ver switches y puertos de ONOS: docker compose run --rm espejo python3 /opt/r5/codigo/espejo.py --descubrir
   espejo:
@@ -60,6 +80,10 @@ services:
     environment:
       <<: *r5-env
       P_ESPEJO: ${P_ESPEJO:-41000}
+      ESPEJO_COOKIE: ${ESPEJO_COOKIE:-0x52354d49}
+      ESPEJO_GRUPO_ID: ${ESPEJO_GRUPO_ID:-21000}
+      ESPEJO_GRUPO_ESTRICTO: ${ESPEJO_GRUPO_ESTRICTO:-1}   # 0 = seguir aunque ONOS deje el grupo en PENDING_ADD (visto en los cores el 18/11)
+      ESPEJO_TABLA: ${ESPEJO_TABLA:-}      # 60 = modo grupo + goto_table 60 (slice de 14 VM); vacio = NORMAL (laboratorio)
     volumes:
       - ../../apps/ids/integrador:/opt/r5/codigo:ro
       - ${TOPOLOGIA_ARCHIVO:?lo define up.sh}:/opt/r5/topologia.yaml:ro

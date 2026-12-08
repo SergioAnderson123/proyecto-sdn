@@ -1,14 +1,7 @@
-# Topologia real del slice VNRT del Grupo 4 (v4: control in-band, accesos con un solo uplink y espejo solo en los cores).
-# A diferencia de topologia.example.yaml, esta SI se versiona: es la topologia oficial del grupo (docs/Table_IP_Ports_VNRT.pdf,
-# docs/topology.jpeg, actualizado 14-nov-2026), no un slice que se recrea y cambia de MAC/deviceId cada vez.
-#
-# Lo unico que falta es `cores` (deviceId y puertos de espejo de sw-core-1/sw-core-2): la tabla dice explicitamente que esos
-# todavia no estan cruzados con la interfaz de VNRT (a diferencia de sw-acc-1/sw-acc-2, que si lo estan: ver `accesos` abajo).
-# Por eso `cores` queda vacio a proposito: topologia.py se niega a arrancar ("cores: define al menos un core") en vez de
-# arrancar con datos inventados. Para completarlo, con los 3 nodos ONOS arriba y los 5 switches ya conectados
-# (`ovs-vsctl set-controller <bridge> tcp:192.168.201.1:6653 tcp:192.168.201.2:6653 tcp:192.168.201.3:6653` en cada uno):
-#   ONOS_URL=http://192.168.201.1:8181/onos/v1 ONOS_PASS=rocks python3 apps/ids/integrador/espejo.py --descubrir
-# y la MAC de la NIC de espejo de cada sensor con:  bash infra/ids/macs.sh   (en nodo-sec-1 y en nodo-sec-2)
+# Topologia real del slice VNRT de 14 VM del Grupo 4: espejo en el borde (a los dos sensores) y en cada core (a su sensor).
+# Esta SI se versiona (a diferencia de topologia.example.yaml): es la topologia oficial del grupo (docs/Table_IP_Ports_VNRT.pdf).
+# Cableado comprobado el 18/11 con ARP de prueba: node-sec-1 ens4 <- sw-core-1, node-sec-2 ens4 <- sw-core-2, ens5 de cada sensor <- borde.
+# Los deviceId y las MAC cambian si el slice se recrea: verificar con espejo.py --descubrir e infra/ids/macs.sh.
 
 onos:
   urls:                                   # cluster de 3 nodos (red de gestion/roja); el integrador usa el primero que responda
@@ -23,19 +16,36 @@ policy_mapper:
     - http://192.168.201.3:5000
 
 redes:
-  home: [10.0.0.0/24]                     # campus: servidores .40 y .50, hosts por DHCP (HOME_NET de Suricata)
-  externa: [203.0.113.0/24]               # PROPUESTO: vm-atacante todavia no tiene IP real asignada (tabla: "pendiente de definir")
-  lista_blanca:                           # IP que R5 nunca bloquea
-    - 10.0.0.40/32                        # servidores de recursos (infra/server)
+  home: [10.0.0.0/16]          # cubre 10.0.0.0/24 (servicios), 10.0.1.0/24 y 10.0.2.0/24 (accesos, capa 3)
+  externa: [203.0.113.0/24]
+  control: [192.168.201.0/24]  # un DROP de R5 nunca debe cortar la gestion ni OpenFlow
+  lista_blanca:                # IP que R5 nunca bloquea
+    - 10.0.0.10/32
+    - 10.0.0.40/32
     - 10.0.0.50/32
-    - 10.0.0.250/32                       # servidor DHCP de la app de ONOS
+    - 10.0.0.60/32
+    - 10.0.0.250/32            # servidor DHCP de la app de ONOS
 
-sensores: [nodo-sec-1, nodo-sec-2]
+sensores: [node-sec-1, node-sec-2]
 
-# PENDIENTE (ver encabezado): sw-core-1 y sw-core-2 aun no cruzados con la interfaz de VNRT.
-cores: []
+cores:
+  - nombre: switch-borde
+    device: of:000052ca28945241
+    entradas: [ens4, ens6, ens7]
+    espejo:
+      node-sec-1: {puerto: ens8, mac: "fa:16:3e:91:45:c0"}
+      node-sec-2: {puerto: ens9, mac: "fa:16:3e:00:5d:c2"}
+  - nombre: sw-core-1
+    device: of:00007e3401ecd842
+    entradas: [ens5, ens6, ens8]          # accesos y server; no ens7 (LAG entre cores) ni ens9 (borde)
+    espejo:
+      node-sec-1: {puerto: ens4, mac: "fa:16:3e:fc:4b:dd"}
+  - nombre: sw-core-2
+    device: of:000076f83813d34e
+    entradas: [ens5, ens6, ens8]
+    espejo:
+      node-sec-2: {puerto: ens4, mac: "fa:16:3e:17:bd:b7"}
 
-# sw-acc-1 y sw-acc-2 SI estan verificados por MAC (docs/Table_IP_Ports_VNRT.pdf, seccion 3)
 accesos:
   - {nombre: sw-acc-1, device: "of:0000e6925d87354b"}
   - {nombre: sw-acc-2, device: "of:0000766a0c84c741"}

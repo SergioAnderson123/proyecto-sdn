@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 if [ ! -f .env ]; then
-  AUTO=".env.$(hostname)"                 # nodo-sec-1 y nodo-sec-2 ya tienen el suyo propio en el repo
+  AUTO=".env.$(hostname)"                 # node-sec-1 y node-sec-2 ya tienen el suyo propio en el repo
   [ -f "$AUTO" ] && { echo "[*] No hay .env: uso $AUTO (detectado por hostname)"; cp "$AUTO" .env; }
 fi
 [ -f .env ] || { echo "Falta infra/ids/.env (copiar de .env.example, o de .env.<hostname> si existe uno para este sensor)"; exit 1; }

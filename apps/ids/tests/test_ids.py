@@ -97,7 +97,11 @@ def compose():
 
 
 def test_el_compose_define_los_tres_servicios(compose):
-    assert set(compose["services"]) == {"suricata", "integrador", "espejo"}
+    # El exporter de métricas es opcional: solo arranca con el profile "monitoring".
+    servicios = set(compose["services"])
+    assert servicios == {"suricata", "integrador", "espejo", "exporter"}
+    assert compose["services"]["exporter"].get("profiles") == ["monitoring"]
+    assert not any(compose["services"][s].get("profiles") for s in ("suricata", "integrador"))
 
 
 def test_el_integrador_recibe_el_nombre_del_sensor_y_la_topologia(compose):
@@ -155,15 +159,13 @@ def test_gitignore_ignora_el_env_activo_y_el_estado_pero_no_la_topologia_real():
     assert "topologia.yaml" not in ignorado
 
 
-def test_la_topologia_real_usa_la_red_de_gestion_y_solo_le_falta_cores():
-    with open(os.path.join(IDS, "topologia.yaml"), encoding="utf-8") as f:
-        texto = f.read()
-    assert "192.168.201.1" in texto and "192.168.201.2" in texto and "192.168.201.3" in texto
-    with pytest.raises(topologia.TopologiaInvalida, match="cores"):
-        topologia.cargar(os.path.join(IDS, "topologia.yaml"))     # pendiente a proposito: ver el encabezado del archivo
+def test_la_topologia_real_carga_y_usa_la_red_de_gestion():
+    t = topologia.cargar(os.path.join(IDS, "topologia.yaml"))
+    assert [c["nombre"] for c in t["cores"]] == ["switch-borde", "sw-core-1", "sw-core-2"]
+    assert all(u.startswith("http://192.168.201.") for u in t["onos_urls"] + t["mapper_urls"])
 
 
-@pytest.mark.parametrize("sensor", ["nodo-sec-1", "nodo-sec-2"])
+@pytest.mark.parametrize("sensor", ["node-sec-1", "node-sec-2"])
 def test_cada_sensor_tiene_su_env_real_y_coincide_con_su_hostname(sensor):
     env = leer_env(os.path.join(IDS, f".env.{sensor}"))
     assert env["SENSOR"] == sensor and env["IDS_IFACES"]

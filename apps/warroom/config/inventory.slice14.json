@@ -1,0 +1,45 @@
+{
+  "_ayuda": "Inventario REAL del slice de 14 VM del Grupo 4 (TEL354), listo para modo real. Pensado para correr EN sw-edge (es el unico nodo que alcanza la red del atacante 10.20.11.x Y la de gestion 192.168.201.x, igual que el tablero de R5). El War Room lo usa solo si no existe config/inventory.json. Las IP vienen de infra/ids/topologia.slice14.yaml y de docs/Table_IP_Ports_VNRT. Las VM sin IP (cores, accesos, host-bob, host-alice) saldran DOWN hasta que les pongas su IP de gestion; un switch con DROPs activos sale ALERT igual. Ninguna contrasena va aqui: R5_PASS (sudo/SSH) y ONOS_PASS (ONOS REST) se exportan en el entorno.",
+
+  "ssh": {
+    "usuario": "ubuntu",
+    "llave_privada": null,
+    "_nota": "En sw-edge el acceso a los sensores es por contrasena (sshpass + R5_PASS), igual que el tablero y las mediciones. Instala sshpass si falta: sudo apt-get install -y sshpass. Si en cambio corres con llave, pon la ruta aqui."
+  },
+
+  "onos": {
+    "urls": [
+      "http://192.168.201.1:8181/onos/v1",
+      "http://192.168.201.2:8181/onos/v1",
+      "http://192.168.201.3:8181/onos/v1"
+    ],
+    "usuario": "onos",
+    "password_env": "ONOS_PASS",
+    "app_id": "org.campus.r5"
+  },
+
+  "exporters": {
+    "node-sec-1": "http://192.168.201.31:9108/metrics",
+    "node-sec-2": "http://192.168.201.32:9108/metrics"
+  },
+
+  "redes_laboratorio": ["10.0.0.0/16", "203.0.113.0/24", "192.168.201.0/24", "10.20.11.0/24"],
+  "destino_por_defecto": "10.0.0.10",
+
+  "vms": {
+    "node-ctrl-1": {"ip": "192.168.201.1",  "rol": "control", "onos": true},
+    "node-ctrl-2": {"ip": "192.168.201.2",  "rol": "control", "onos": true},
+    "node-ctrl-3": {"ip": "192.168.201.3",  "rol": "control", "onos": true},
+    "node-sec-1":  {"ip": "192.168.201.31", "rol": "seguridad", "docker": ["r5-suricata", "r5-integrador", "r5-exporter"]},
+    "node-sec-2":  {"ip": "192.168.201.32", "rol": "seguridad", "docker": ["r5-suricata", "r5-integrador"]},
+    "sw-edge":     {"ip": "10.20.11.14",    "rol": "switch", "ovs": true, "bridge": "br0", "device": "of:000052ca28945241"},
+    "sw-core-1":   {"ip": "",               "rol": "switch", "ovs": true, "bridge": "br0", "device": "of:00007e3401ecd842", "_falta_ip": true},
+    "sw-core-2":   {"ip": "",               "rol": "switch", "ovs": true, "bridge": "br0", "device": "of:000076f83813d34e", "_falta_ip": true},
+    "sw-acc-1":    {"ip": "",               "rol": "switch", "ovs": true, "bridge": "br0", "device": "of:0000e6925d87354b", "_falta_ip": true},
+    "sw-acc-2":    {"ip": "",               "rol": "switch", "ovs": true, "bridge": "br0", "device": "of:0000766a0c84c741", "_falta_ip": true},
+    "host-jhon":   {"ip": "10.20.11.203",   "rol": "host", "atacante_externo": true},
+    "host-bob":    {"ip": "",               "rol": "host", "interno": true, "_falta_ip": true},
+    "host-alice":  {"ip": "",               "rol": "host", "interno": true, "_falta_ip": true},
+    "server":      {"ip": "192.168.201.23", "rol": "objetivo", "ip_servicio": "10.0.0.10"}
+  }
+}

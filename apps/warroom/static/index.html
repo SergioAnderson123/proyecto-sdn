@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>War Room · R5 SDN SOC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ TOPBAR ============ -->
+  <header class="topbar">
+    <div class="marca">
+      <span class="logo">◈</span>
+      <span class="titulo">WAR ROOM · <b>R5 SDN SOC</b></span>
+      <span id="modo" class="badge">…</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span class="kpi-n" id="kpi-nodos">–</span><span class="kpi-l">Nodos UP</span></div>
+      <div class="kpi"><span class="kpi-n" id="kpi-alertas">–</span><span class="kpi-l">Alertas/min</span><svg id="spark" class="spark" viewBox="0 0 64 18" preserveAspectRatio="none"></svg></div>
+      <div class="kpi alarma"><span class="kpi-n" id="kpi-drops">–</span><span class="kpi-l">DROPs activos</span></div>
+      <div class="kpi"><span class="kpi-n" id="kpi-p95">–</span><span class="kpi-l">Mitig. p95 ms</span></div>
+    </div>
+    <div class="estado-der">
+      <div class="reloj"><span id="reloj-local">--:--:--</span><span class="reloj-utc" id="reloj-utc">UTC --:--:--</span></div>
+      <div id="live" class="live"><span class="live-dot"></span><span id="live-txt">LIVE</span></div>
+    </div>
+  </header>
+
+  <!-- ============ CUERPO: MAPA + LATERAL ============ -->
+  <main>
+    <div class="mapa">
+      <svg id="svg" viewBox="0 0 1620 850" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+            <circle cx="1.5" cy="1.5" r="1.1" fill="#1b2740"></circle>
+          </pattern>
+        </defs>
+        <rect x="0" y="0" width="1620" height="850" fill="url(#dots)"></rect>
+        <g id="grupos"></g>
+        <g id="enlaces"></g>
+        <g id="nodos"></g>
+      </svg>
+      <div id="drawer" class="drawer glass">
+        <span class="cerrar" onclick="cerrarDrawer()">✕</span>
+        <h3 id="d-nombre"></h3>
+        <div id="d-sub" class="sub"></div>
+        <div id="d-cuerpo"></div>
+      </div>
+      <div id="toast" class="toast"></div>
+    </div>
+
+    <aside class="lateral">
+      <div class="tarjeta glass">
+        <h2>Clúster ONOS</h2>
+        <div id="onos"></div>
+      </div>
+      <div class="tarjeta glass">
+        <h2>Sensores R5</h2>
+        <div id="sensores"></div>
+      </div>
+      <div class="tarjeta glass drops-card">
+        <h2>DROPs activos <span id="drops-n" class="cuenta"></span></h2>
+        <table>
+          <thead><tr><th>IP bloqueada</th><th>switch</th><th>prio</th><th>paq.</th></tr></thead>
+          <tbody id="drops"></tbody>
+        </table>
+        <div id="drops-vacio" class="vacio">— sin bloqueos activos —</div>
+      </div>
+      <div class="tarjeta glass">
+        <h2>Alertas recientes <span id="alertas-n" class="cuenta"></span></h2>
+        <div id="alertas-lista"></div>
+        <div id="alertas-vacio" class="vacio">— sin alertas recientes —</div>
+      </div>
+      <div class="tarjeta glass">
+        <h2>Historial de incidentes</h2>
+        <div id="historial"></div>
+        <div id="historial-vacio" class="vacio">— sin eventos aún —</div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ============ PIE: LANZADOR + TERMINAL ============ -->
+  <footer>
+    <div class="lanzador glass">
+      <h2>⚡ Lanzador de ataques <span class="sub-h">laboratorio</span></h2>
+      <div class="dos-campos">
+        <div class="campo"><label>VM ORIGEN</label><select id="origen"></select></div>
+        <div class="campo"><label>IP DESTINO</label><input id="destino" class="mono" placeholder="10.0.0.10"></div>
+      </div>
+      <label class="et">PERFIL DE ATAQUE</label>
+      <div id="cards-perfil" class="cards-perfil"></div>
+      <div class="botones">
+        <button id="btn-lanzar" class="btn-lanzar" onclick="lanzar()">▶ LANZAR</button>
+        <button id="btn-stop" class="btn-stop" onclick="detener()" disabled>■ STOP / KILL</button>
+      </div>
+    </div>
+
+    <div class="terminal glass">
+      <div class="term-bar">
+        <span class="sem r"></span><span class="sem a"></span><span class="sem v"></span>
+        <span class="term-titulo">consola · ataque en vivo</span>
+        <span class="term-acciones">
+          <button onclick="copiarConsola()" title="Copiar">⧉ Copiar</button>
+          <button onclick="limpiarConsola()" title="Limpiar">🗑 Limpiar</button>
+        </span>
+      </div>
+      <div id="consola" class="consola mono"></div>
+    </div>
+  </footer>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -11,10 +11,19 @@ r2:
   sesion: 40001         # in_port + eth_src -> push_vlan + goto_table (solo switches de acceso)
   confianza: 40001      # puertos de servidores y troncales -> NORMAL
   tabla_rol: 30000      # reglas permitidas dentro de las tablas de rol (10, 20, 40): otra tabla, no compite con la tabla 0
-  tablas: {docente: 10, alumno: 20, soporte: 40, superadmin: 45, invitado: 50}   # la 30 queda reservada a IoT/MAB
+  excepcion: 30500      # excepción de una cuenta (overlays/r2-policy/excepciones.py): la regla del rol + ETH_SRC de su equipo, en la tabla del rol; sobre las reglas del rol (30000), appId org.campus.excepciones
+  tablas: {docente: 10, alumno: 20, soporte: 40, invitado: 50, superadmin: 45}   # la 30 queda reservada a IoT/MAB
   portal_arp: 40002     # portal cautivo: ARP de quien no tiene sesión (R1 solo lo manda al controlador)
   portal_retorno: 40002 # portal cautivo: reescribe la respuesta del portal al destino original (sobre la confianza de la troncal)
-  portal: 35000         # portal cautivo: tráfico al portal y desvío del HTTP; bajo la sesión, así que con sesión nunca se desvía
+  reenvio_arp: 40003    # reenvío proactivo (topologia14): el ARP de la tabla 0 salta a la tabla 60 (difusión por árbol); sobre la sesión (40001) y el portal (40002)
+  entrada_capa3_aislada: 40060  # SOLO prueba aislada de la capa 3 (77_prueba_vigilante_aislado.yml): IPv4 con la MAC del gateway de PRUEBA salta a la tabla 62; sobre la sesión (40001) y bajo el espejo (41000), el DROP de R5 (42000) y la lista negra (45000). NO usar con hosts reales: se salta la autorización de las tablas de rol
+  portal: 35000        # portal cautivo: tráfico al portal y desvío del HTTP; bajo la sesión, así que con sesión nunca se desvía
+  descubrimiento: 40100  # reenvío proactivo: LLDP/BDDP al controlador, sobre la confianza (40001), el portal (40002) y el ARP (40003); sin ellos ONOS no ve los cables
+  dhcp_externo: 40600   # reenvío proactivo: DROP del DHCP del cliente en los puertos externos (host-jhon, en el borde); sobre el DHCP (40500), bajo el espejo de R5 (41000)
   dhcp: 40500           # DHCP del cliente (UDP 68 -> 67) al controlador, con o sin sesión; sobre la sesión (40001) y bajo la lista negra (45000) y el DROP de R5 (42000)
+  presencia_arp_tabla60: 310  # TABLA 60 (reenvio), no la 0: la app campus-dhcp sube al controlador la respuesta ARP dirigida a la MAC del gateway (sondeo de presencia); sobre el ARP del gateway (300) y bajo nada que compita (el ARP-request del gateway es arp_op=1)
+  meter_dhcp_puerto: 40510   # campus-meters (tabla 0): DHCP del cliente por puerto de acceso con su medidor (10 pps, rafaga 10) al controlador; sobre el DHCP general (40500), bajo el DROP del DHCP externo (40600) y el espejo de R5 (41000)
+  meter_eapol_puerto: 50010  # campus-meters (tabla 0): EAPOL por puerto de acceso con su medidor (20 pps, rafaga 20) al controlador; sobre el EAPOL de sesion de R1 (50000)
+  mab_arp_acceso: 40004      # fallback MAB (VNRT, vnrt_ops/mab_arp_ingress.py, tabla 0): ARP del puerto 1 de los dos accesos al controlador Y salto a la tabla 60; sobre el ARP proactivo (40003) que lo mandaba solo a la tabla 60, bajo el descubrimiento (40100) y el DHCP (40500)
   cuarentena: 1000      # sin sesión ni otra regla: push de la VLAN de cuarentena y salto a su tabla (solo ARP y portal)
   tabla_cuarentena: 99  # tabla/VLAN de cuarentena (policy.yaml: cuarentena.tabla)
