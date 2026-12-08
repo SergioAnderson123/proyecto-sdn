@@ -12,6 +12,7 @@ import concurrent.futures
 import json
 import re
 import shlex
+import urllib.parse
 import urllib.request
 
 LINEA_BLOQUEO = re.compile(r"^(?P<ip>\d{1,3}(?:\.\d{1,3}){3})\s+(?P<switch>\S+)\s+(?P<prioridad>\d+)\s+(?P<paquetes>\d+)\s+(?P<vida>\d+)\s*s")
@@ -236,6 +237,10 @@ def _estado_cluster_onos(inv):
             activos = {}
             for nd in nodos:
                 nombre = ip_a_nombre.get(nd.get("ip"))
+                if not nombre and len(nodos) == 1:
+                    # ONOS de un solo nodo puede anunciarse con otra IP (en el slice, 10.50.0.2):
+                    # es la VM a la que se le acaba de preguntar.
+                    nombre = ip_a_nombre.get(urllib.parse.urlsplit(url).hostname)
                 if nombre:
                     activos[nombre] = (nd.get("status") == "READY" or nd.get("state") == "READY")
             if activos:
