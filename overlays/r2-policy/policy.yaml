@@ -42,7 +42,12 @@ portal:
   ip: 10.0.0.60
   mac: "02:00:00:00:00:60"
   puerto: 8080
-  switches: ["of:0000000000000001"]   # switches de acceso donde se instalan los flujos del portal
+  # switches de acceso donde se instalan los flujos del portal. Hasta el 8-dic-2026 esto tenia un DPID de
+  # prueba ("of:0000000000000001") que no existe en la VNRT real: ningun switch real instalaba el flujo que
+  # deja pasar a un host en cuarentena hacia el portal, asi que nadie en cuarentena podia llegar a el (ver
+  # docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md). Los DPID reales son los de sw-acc-1 y sw-acc-2
+  # (unicos switches con usuarios 802.1X/portal; los core y el borde son solo troncales, ver policy.local.yaml.example).
+  switches: ["of:0000e6925d87354b", "of:0000766a0c84c741"]
   desvios:                            # destino original (ip, mac y puerto) -> puerto del portal que lo representa
     - {ip: 10.0.0.40, mac: "00:00:00:00:00:44", tcp: 8003, puerto_portal: 8083}
   # grupo LDAP -> rol. Red cableada: solo los INVITADOS entran al portal desde un equipo sin sesion. Alumnos y administradores entran por

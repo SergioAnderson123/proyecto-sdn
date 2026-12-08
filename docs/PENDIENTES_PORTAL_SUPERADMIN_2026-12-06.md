@@ -121,18 +121,19 @@ resolver el pendiente del control in-band (v4) para el tráfico del portal.
 
 ## Resumen para decidir por dónde seguir
 
-| Punto | Estado |
-|---|---|
-| 1. Terminar portal cautivo | Backend ~90% hecho y testeado; frontend existe pero no desplegado en `infra/`, nunca corrido contra VMs reales |
-| 2. Rol superadmin | **Hecho** (ver addendum 2): matriz propia, entra por 802.1X con equipo dedicado (no por el portal) |
-| 3. Panel admin + permisos por usuario | **Hecho** (ver addendum 2): panel web real, login restringido al grupo superadmin (`panel.grupos`), excepciones por cuenta (`excepciones.py`) |
-| 4. Probar todo eso | 2 y 3 ya tienen tests (ver addendum); falta probar 1 y 6 contra las VM reales |
-| 5. Validación visual contra flows reales | **Hecho** (ver addendum): el panel compara flows reales de ONOS contra los esperados de `policy.yaml` |
-| 6. Portal + ascenso alumno→profesor | Lo más completo y testeado de los seis; falta desplegarlo en infra real |
+**Actualizado (8-dic-2026):** Dani se encarga de los puntos 2, 3 y 5 (rol superadmin, panel admin y la
+validación visual contra flows reales) — ya están hechos a nivel de código y el despliegue/verificación en
+vivo de esos tres queda de su lado, no de este hilo de trabajo. Lo que sigue aquí es 1, 4 y 6: el portal
+cautivo y el ascenso alumno→profesor, probados de punta a punta contra las VM reales (no solo `curl`).
 
-**Los puntos 2, 3 y 5 son trabajo desde cero, no "terminar algo a medias".** Los puntos 1 y 6 están casi
-listos a nivel de código: lo que falta es desplegar el frontend en `infra/` y probarlo contra las VMs reales
-en vez de con `curl`.
+| Punto | Estado | De quién |
+|---|---|---|
+| 1. Terminar portal cautivo | Backend ~90% hecho y testeado; hoy (8-dic) se apuntó `r1-portal` a ctrl-2 y se confirmó que responde en vivo (`200`/`200`), pero falta un login real de punta a punta | Este hilo |
+| 2. Rol superadmin | Hecho a nivel de código (ver addendum 2); despliegue/verificación en vivo | **Dani** |
+| 3. Panel admin + permisos por usuario | Hecho a nivel de código (ver addendum 2); despliegue/verificación en vivo | **Dani** |
+| 4. Probar todo eso | 2 y 3 ya tienen tests y las prueba Dani en vivo; falta probar 1 y 6 contra las VM reales | Este hilo (1 y 6) / Dani (2 y 3) |
+| 5. Validación visual contra flows reales | Hecho: el panel de Dani compara flows reales de ONOS contra los esperados de `policy.yaml` | **Dani** |
+| 6. Portal + ascenso alumno→profesor | Lo más completo y testeado de los seis a nivel de código; falta probarlo contra las VM reales | Este hilo |
 
 ## Aviso aparte
 
@@ -313,6 +314,30 @@ ni el mapper — solo el proceso del portal. Verificado: escucha en `10.0.0.60:8
 que un redeploy futuro de `r1-portal` no vuelva a los valores viejos; y traer la versión más nueva de
 `server.py` (con la identificación por IP de capa 3) a `tests/playground/portal_cautivo/` en este repo, ya
 que hoy la copia de aquí está desactualizada respecto a la que realmente corre.
+
+## Hallazgo y fix (8/12/2026, mismo día): `portal.switches` tenía un DPID de prueba, ningún switch real dejaba pasar a la cuarentena hacia el portal
+
+Al intentar la prueba end-to-end del punto 1 (invitado entra directo), `h2-alumno` en cuarentena (sin sesión
+802.1X) no lograba ni abrir TCP contra `10.0.0.60:8080` (`nc` y `curl` daban timeout, no 401 ni nada de la
+app — el problema era de red, no de credenciales).
+
+**Causa:** `overlays/r2-policy/policy.yaml` → `portal.switches` tenía `["of:0000000000000001"]`, un DPID de
+prueba de Mininet que no existe en la VNRT real. `policy_tables.flujos_portal()` solo instala el flujo que
+deja pasar ARP y TCP hacia el portal en los switches que figuran en esa lista — como ninguno de los switches
+de acceso reales (`sw-acc-1`/`sw-acc-2`) estaba ahí, ese flujo **nunca se instaló en ningún switch real**.
+`policy.local.yaml` (lo que sí manda en vivo en ctrl-2) no sobreescribe `portal.switches`, solo `trusted` y
+`reenvio`, así que esto venía así desde antes de esta sesión — no es algo que el fix de `r1-portal` de hoy
+haya causado.
+
+**Fix:** `portal.switches` ahora trae los DPID reales de `sw-acc-1` (`of:0000e6925d87354b`) y `sw-acc-2`
+(`of:0000766a0c84c741`) — los únicos switches de acceso con usuarios 802.1X/portal (los core y el borde son
+solo troncales). Cuatro tests de `overlays/r2-policy/tests/test_policy_tables.py` dependían, por casualidad,
+de que el DPID de prueba `S1` coincidiera con el valor real de `policy.yaml`; se desacoplaron con
+`monkeypatch.setitem(pol["portal"], "switches", [S1])` para que no vuelva a pasar lo mismo si cambia otra vez.
+
+**Pendiente, con OK explícito ya dado por Gabriel para el cambio de código, pero AÚN sin aplicar en vivo:**
+el mapper de ctrl-2 necesita releer `policy.yaml` y resincronizar (`POST /policy/sync`) para que estos flujos
+nuevos se instalen de verdad en `sw-acc-1`/`sw-acc-2`. Falta correrlo y volver a probar el login de invitado.
 
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 

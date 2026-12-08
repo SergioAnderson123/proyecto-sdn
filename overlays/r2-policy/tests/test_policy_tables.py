@@ -158,11 +158,15 @@ def test_el_invitado_solo_alcanza_el_portal_universitario(pol):
     assert d == {("10.0.0.40", 8003)}
 
 
-def test_el_portal_solo_se_instala_en_los_switches_de_acceso(pol):
+def test_el_portal_solo_se_instala_en_los_switches_de_acceso(pol, monkeypatch):
+    # S1/S2 son DPID de prueba, no los reales de policy.yaml (acc-1/acc-2): depender de que coincidan por
+    # casualidad es justo el bug que se encontro el 8-dic (portal.switches con un DPID que no existe en la VNRT).
+    monkeypatch.setitem(pol["portal"], "switches", [S1])
     assert pt.flujos_portal(pol, S1) and pt.flujos_portal(pol, S2) == []
 
 
-def test_un_usuario_sin_sesion_puede_resolver_y_llegar_al_portal(pol):
+def test_un_usuario_sin_sesion_puede_resolver_y_llegar_al_portal(pol, monkeypatch):
+    monkeypatch.setitem(pol["portal"], "switches", [S1])   # S1 es DPID de prueba, no el real de policy.yaml
     f = pt.flujos_portal(pol, S1)
     arp = [x for x in f if x["priority"] == pt.PRIO_PORTAL_ARP and not any(c["type"] == "IP_PROTO" for c in x["selector"]["criteria"])]
     assert len(arp) == 1 and arp[0]["selector"]["criteria"] == [{"type": "ETH_TYPE", "ethType": "0x0806"}]
@@ -172,7 +176,8 @@ def test_un_usuario_sin_sesion_puede_resolver_y_llegar_al_portal(pol):
     assert tcp == {8080, 8083}
 
 
-def test_el_desvio_reescribe_hacia_el_portal(pol):
+def test_el_desvio_reescribe_hacia_el_portal(pol, monkeypatch):
+    monkeypatch.setitem(pol["portal"], "switches", [S1])   # S1 es DPID de prueba, no el real de policy.yaml
     desvio = [x for x in pt.flujos_portal(pol, S1)
               if {"type": "IPV4_DST", "ip": "10.0.0.40/32"} in x["selector"]["criteria"] and x["priority"] == pt.PRIO_PORTAL][0]
     assert {"type": "TCP_DST", "tcpPort": 8003} in desvio["selector"]["criteria"]
@@ -182,7 +187,8 @@ def test_el_desvio_reescribe_hacia_el_portal(pol):
     assert {"type": "L4MODIFICATION", "subtype": "TCP_DST", "tcpPort": 8083} in ins and ins[-1] == {"type": "OUTPUT", "port": "NORMAL"}
 
 
-def test_la_respuesta_se_reescribe_de_vuelta_por_la_troncal_y_gana_a_la_confianza(pol):
+def test_la_respuesta_se_reescribe_de_vuelta_por_la_troncal_y_gana_a_la_confianza(pol, monkeypatch):
+    monkeypatch.setitem(pol["portal"], "switches", [S1])   # S1 es DPID de prueba, no el real de policy.yaml
     retorno = [x for x in pt.flujos_portal(pol, S1) if x["priority"] == pt.PRIO_PORTAL_RETORNO and x["tableId"] == 0
                and any(c["type"] == "IP_PROTO" for c in x["selector"]["criteria"])]
     assert len(retorno) == 1 and {"type": "IN_PORT", "port": 4} in retorno[0]["selector"]["criteria"]
