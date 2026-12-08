@@ -28,9 +28,9 @@ import urllib.error
 import urllib.request
 
 # ---------------------------------------------------------------- datos de la topología (los mismos de group_vars/all.yml)
-ONOS_NODOS = {"node-ctrl-1": "192.168.201.1", "node-ctrl-2": "192.168.201.2", "node-ctrl-3": "192.168.201.3"}
+ONOS_NODOS = {"node-ctrl-2": "192.168.201.2", "node-ctrl-1": "192.168.201.1", "node-ctrl-3": "192.168.201.3"}
 ONOS_PUERTO, ONOS_USER, ONOS_PASS = 8181, "onos", "rocks"
-MAPPER = "http://192.168.201.1:5000"
+MAPPER = "http://192.168.201.2:5000"
 SWITCHES = {"switch-borde": None, "sw-core-1": "192.168.201.13", "sw-core-2": "192.168.201.14",
             "sw-acc-1": "192.168.201.12", "sw-acc-2": "192.168.201.11"}            # accesos como en inventario.ini (nombres de VNRT)
 SENSORES = {"node-sec-1": "192.168.201.31", "node-sec-2": "192.168.201.32"}
@@ -380,7 +380,7 @@ def revisar_sensor(rem, s, vivo, dpid_borde):
         cond(arrancado, "Suricata: «Engine started» (captura en marcha)", "Suricata no muestra «Engine started» en sus últimos logs", out, mal="AVISO")
         malos = [x for x in out.splitlines() if re.search(r"error|failed|cannot", x, re.I) and not re.search(r"0 rules failed", x)]
         cond(not malos, "Suricata sin errores en los últimos logs", "Suricata registra errores", "\n".join(malos), mal="AVISO")
-    rc, out = rem.correr(s, f"curl -s -m 5 -u {ONOS_USER}:{ONOS_PASS} -o /dev/null -w '%{{http_code}}' http://{ONOS_NODOS['node-ctrl-1']}:8181/onos/v1/cluster; echo; "
+    rc, out = rem.correr(s, f"curl -s -m 5 -u {ONOS_USER}:{ONOS_PASS} -o /dev/null -w '%{{http_code}}' http://{ONOS_NODOS['node-ctrl-2']}:8181/onos/v1/cluster; echo; "
                             f"docker logs --tail 300 r5-integrador 2>&1 | grep -E 'Integrador|BLOQUEO|LIBERADA|ONOS: se pasa|WARNING|ERROR' | tail -6")
     if rc == 0:
         l = out.splitlines()
@@ -410,14 +410,14 @@ def revisar_sensor(rem, s, vivo, dpid_borde):
 # ================================================================ 5. Policy Mapper
 def revisar_mapper():
     seccion("5. Policy Mapper (R1/R2): lo que usa R5 para revocar sesiones")
-    c, s = rest("192.168.201.1", "/sessions", puerto=5000, base="", usuario="", clave="")
+    c, s = rest("192.168.201.2", "/sessions", puerto=5000, base="", usuario="", clave="")
     if c == 200:
         n = len(s) if isinstance(s, (list, dict)) else "?"
         ok(f"GET {MAPPER}/sessions responde (sesiones activas: {n})")
     else:
         falla(f"el Policy Mapper no responde en {MAPPER}", f"respuesta: {s}")
         return
-    c, oa = rest("192.168.201.1", "/openapi.json", puerto=5000, base="", usuario="", clave="")
+    c, oa = rest("192.168.201.2", "/openapi.json", puerto=5000, base="", usuario="", clave="")
     rutas = oa.get("paths", {}) if isinstance(oa, dict) else {}
     cond("/sessions/revoke" in rutas, "existe POST /sessions/revoke (I11: R5 revoca la sesión del host interno bloqueado)",
          "no se ve /sessions/revoke en el Policy Mapper")

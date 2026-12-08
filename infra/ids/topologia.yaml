@@ -3,17 +3,15 @@
 # Cableado comprobado el 18/11 con ARP de prueba: node-sec-1 ens4 <- sw-core-1, node-sec-2 ens4 <- sw-core-2, ens5 de cada sensor <- borde.
 # Los deviceId y las MAC cambian si el slice se recrea: verificar con espejo.py --descubrir e infra/ids/macs.sh.
 
+# SOLO ctrl-2 (comprobado el 08/12): los 5 switches estan en su ONOS. El de ctrl-1 sigue respondiendo pero sin switches, y el
+# integrador pasa de nodo solo si uno NO responde: con ctrl-1 en la lista los DROP se instalarian en el vacio.
 onos:
-  urls:                                   # cluster de 3 nodos (red de gestion/roja); el integrador usa el primero que responda
-    - http://192.168.201.1:8181/onos/v1
+  urls:
     - http://192.168.201.2:8181/onos/v1
-    - http://192.168.201.3:8181/onos/v1
 
 policy_mapper:
-  urls:                                   # mismo compose en los 3 ctrl (sin primario/replica): el integrador prueba cada uno
-    - http://192.168.201.1:5000
+  urls:                                   # el mapper de ctrl-2 es el que tiene las sesiones
     - http://192.168.201.2:5000
-    - http://192.168.201.3:5000
 
 redes:
   home: [10.0.0.0/16]          # cubre 10.0.0.0/24 (servicios), 10.0.1.0/24 y 10.0.2.0/24 (accesos, capa 3)
