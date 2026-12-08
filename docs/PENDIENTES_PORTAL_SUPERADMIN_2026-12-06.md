@@ -486,6 +486,30 @@ método: Portal". El puerto SSH del `server` (`192.168.201.23`) es el **5823** p
 **Queda pendiente:** el ascenso alumno→profesor (punto 6 de la lista de Dani) y avisar a Dani lo de la
 pista falsa de tabla 60/vigilante.
 
+### Ascenso alumno→profesor confirmado (8/12/2026, mismo día)
+
+Con `h2` (`h2-alumno`, MAC `fa:16:3e:71:08:66`) ya autenticado por 802.1X como `alumno01` (vía el agente
+local del host: `POST http://127.0.0.1:8080/api/conectar {"usuario":"alumno01"}`, rol Alumno, VLAN 20), se
+hizo login en el portal real (`https://10.0.0.60:8080/login`) con la cuenta de persona `profesor01` /
+`password123` desde el mismo equipo. Resultado: `200 OK`, página "Conectado — Hola, profesor01 · Rol:
+Docente · método: Portal", y en el mapper (`GET /sessions`) la sesión de esa MAC quedó con
+`"rol":"Docente", "vlan":10, "metodo":"Portal", "base":"alumno01@example.org"` — el ascenso real (el equipo
+queda atado a su sesión 802.1X base, tal como describe `policy.yaml` → `ascenso: {alumno: [docente]}`).
+
+**Trampa de quoting encontrada al automatizar el `POST /api/conectar` desde PowerShell:** pasar JSON con
+comillas anidadas (`-d '{\"usuario\":\"alumno01\"}'` o con backtick `` `" ``) llega mal al remoto — PowerShell
+y la re-codificación de argumentos para `ssh.exe` corrompen las comillas de un modo distinto según el
+intento (a veces quedan barras invertidas literales en el JSON, a veces las comillas desaparecen del todo).
+**Fix:** escribir el comando `curl` en un archivo de texto plano (con salto de línea LF, no CRLF: hay que
+quitar el `\r` con `sed -i 's/\r$//'` si se edita en Windows) y mandarlo por stdin con
+`Get-Content -Raw archivo.sh | ssh ... "bash -s"` — igual que ya se hacía para los scripts de Python de este
+runbook. **Importante: usar `-Raw`**, no el `Get-Content archivo | ssh ...` normal: sin `-Raw`, PowerShell
+tuberea el archivo línea por línea y reinserta CRLF en cada línea aunque el archivo en disco ya esté en LF,
+y bash falla con `$'...\r': command not found` en cada línea.
+
+**Queda pendiente:** avisar a Dani lo de la pista falsa de tabla 60/vigilante (único punto que falta de su
+lista para este hilo).
+
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 
 <details>
