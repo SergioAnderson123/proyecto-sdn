@@ -391,6 +391,31 @@ hosts fijos con varias IPs (`ips`) en los switches de acceso — justo el tipo d
 mantiene `vigilante.py`/`recalculo.py`/`capa3.py` puede diagnosticar con certeza. Reporte enviado a Dani
 actualizado con este detalle.
 
+### Segundo afinado (8/12/2026, mismo día): la entrega en core-1 SÍ existe; el corte está en el camino
+### acceso → core-1 para un host en cuarentena (VLAN 99)
+
+Se revisó `GET /onos/v1/flows/<dpid>` de `core-1` (no solo los switches de acceso) y la tabla 60 de core-1
+**sí tiene** la regla de entrega correcta para las 4 IPs del server, incluida `10.0.0.60` (prioridad 160,
+`ETH_DST=<MAC del gateway> + IPV4_DST=10.0.0.60/32` → reescribe a la MAC real del server y sale por el
+puerto 5). El mecanismo de `hosts_fijos_capa3.json` funciona exactamente como debería en el destino.
+
+Revisando `capa3.py`/`plan_capa3.json` (plan en vivo): la subred `servicios` (10.0.0.0/24, donde caen las 4
+IPs del server) cuelga de `core-1`, y los switches de acceso (`acc-1`/`acc-2`, fuera del `--nucleo
+core-1,core-2,borde`) solo llevan una regla genérica "hacia arriba" (`PRIO_SUBIDA`, prioridad 120:
+`IN_PORT=<puerto de acceso>, ETH_DST=<MAC del gateway>` → sale hacia la raíz) — ya confirmada presente en
+`sw-acc-2`. Para que esa regla aplique, el host tiene que mandar el paquete con `ETH_DST` ya puesto a la MAC
+del gateway (`02:00:5E:00:00:FE`), lo cual depende de que su ARP al gateway se resuelva bien. El ARP del
+gateway en el diseño de capa 3 es estático (`capa3.py` línea 12: "PENDIENTE verificarlo en vivo") y, según
+`plan_arboles.py`/`R2/onos-app/gateway-arp`, probablemente lo contesta una app de ONOS separada, no un flujo
+del vigilante.
+
+**Sospecha concreta:** el host que hace la prueba está en **cuarentena** (VLAN 99, `policy_tables.py`), un
+caso que el ARP del gateway o la app `gateway-arp` podría no estar contemplando (un host sin sesión 802.1X
+pidiendo resolver su gateway para poder llegar al portal). Esto cruza la frontera entre R2-policy (la
+cuarentena) y el vigilante/`gateway-arp` (el ARP del gateway) — no se puede aislar más sin capturar tráfico
+real (tcpdump en el puerto de acceso o en el troncal) para ver si el host recibe la respuesta ARP del
+gateway y con qué contenido. Reporte enviado a Dani actualizado con este detalle; no se tocó nada en vivo.
+
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 
 <details>
