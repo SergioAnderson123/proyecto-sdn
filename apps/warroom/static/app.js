@@ -4,9 +4,9 @@
 
 const NS = "http://www.w3.org/2000/svg";
 const W = 158, H = 58, SX = 1.26, SY = 1.15;      // tamaño de tarjeta y escala de las posiciones logicas
-const COLOR = { control: "#ffb020", seguridad: "#4ea1ff", borde: "#2bd46a", core: "#2bd46a",
-  acceso: "#38c6e0", host: "#ff4d5e", objetivo: "#a884ff", nube: "#7488aa" };
-const EST = { UP: "#2bd46a", DOWN: "#ff4d5e", ALERT: "#ffb020" };
+const COLOR = { control: "#b45309", seguridad: "#1d4ed8", borde: "#15803d", core: "#15803d",
+  acceso: "#0e7490", host: "#cf1f36", objetivo: "#6d28d9", nube: "#64748b" };
+const EST = { UP: "#16a34a", DOWN: "#dc2626", ALERT: "#d97706" };
 
 // iconos (paths en viewBox 24x24, trazo). por plano y por host especial.
 const IC = {
@@ -94,7 +94,7 @@ function dibujar(topo) {
     g.appendChild(ico);
     const t = el("text", { class: "label", x: 46, y: n.nota ? 26 : 34 }); t.textContent = n.label; g.appendChild(t);
     if (n.nota) { const s = el("text", { class: "nota", x: 46, y: 40 }); s.textContent = n.nota; g.appendChild(s); }
-    if (n.id !== "internet") g.appendChild(el("circle", { class: "led", cx: W - 13, cy: 14, r: 4, fill: "#394a66" }));
+    if (n.id !== "internet") g.appendChild(el("circle", { class: "led", cx: W - 13, cy: 14, r: 4, fill: "#a8b3c5" }));
     g.addEventListener("click", () => abrirDrawer(n.id));
     g.addEventListener("mouseenter", () => resaltar(n.id));
     g.addEventListener("mouseleave", quitarResaltado);
@@ -206,7 +206,7 @@ function aplicar(s) {
   for (const [id, e] of Object.entries(s.nodos || {})) {
     const n = NODOS[id]; if (!n) continue; n.estado = e;
     if (e === "UP") up++;
-    if (n.led) n.led.setAttribute("fill", EST[e] || "#394a66");
+    if (n.led) n.led.setAttribute("fill", EST[e] || "#a8b3c5");
     n.g.classList.toggle("alert", e === "ALERT");
     n.g.classList.toggle("apagado-estado", false);
   }

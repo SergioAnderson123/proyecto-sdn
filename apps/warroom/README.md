@@ -1,6 +1,6 @@
 # War Room de R5
 
-Una sola página web (oscura, tipo SOC) para operar el laboratorio de 14 VM sin malabarear terminales SSH:
+Una sola página web (tema claro, tipo SOC) para operar el laboratorio de 14 VM sin malabarear terminales SSH:
 ves la **topología viva**, el estado de los **controladores y sensores**, los **DROPs** en los switches, y lanzas
 **ataques controlados** desde los hosts del laboratorio con un botón (y los paras con otro).
 
