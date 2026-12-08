@@ -416,6 +416,55 @@ cuarentena) y el vigilante/`gateway-arp` (el ARP del gateway) — no se puede ai
 real (tcpdump en el puerto de acceso o en el troncal) para ver si el host recibe la respuesta ARP del
 gateway y con qué contenido. Reporte enviado a Dani actualizado con este detalle; no se tocó nada en vivo.
 
+### Causa real y fix (8/12/2026, mismo día): `policy.local.yaml` tenía su propia sección `portal:` con
+### los valores VIEJOS, y sobreescribía a `policy.yaml` por completo
+
+Las dos hipótesis de arriba (MAC virtual / vigilante) eran **pistas falsas** — se dejan documentadas porque
+el camino para llegar a la causa real fue necesario para descartarlas, pero el problema nunca estuvo en el
+vigilante ni en el cálculo de tabla 60. Con tráfico real (tcpdump en `h2` y contadores de flujo en ONOS) se
+confirmó que el SYN de `h2` sí sale bien, ARP resuelto, pero nunca llega a la regla de entrega — porque esa
+regla simplemente no se generaba.
+
+**Causa:** `policy.local.yaml` (no versionado, vive junto a `policy.yaml` en ctrl-2) tenía su propia sección
+`portal:` completa:
+```yaml
+portal:
+  ip: 10.0.0.10
+  mac: "fa:16:3e:92:d3:e6"
+  puerto: 8443
+  switches: [...]
+  desvios:
+    - {ip: 10.0.0.40, mac: "fa:16:3e:92:d3:e6", tcp: 8003, puerto_portal: 8083}
+```
+Esto sobreescribía POR COMPLETO la sección `portal:` de `policy.yaml` (ip/mac/puerto/desvios, no solo
+`switches` como se creía). Los valores eran los de ANTES del fix a `r1-portal.service` de hoy mismo
+(`10.0.0.10:8443`, el gateway HA viejo): quedó huérfana cuando se corrigió `r1-portal.service` a
+`10.0.0.60:8080`, y nadie volvió a tocar este archivo. Resultado: la red dejaba pasar tráfico de cuarentena
+hacia `10.0.0.10:8443`, pero el portal real escucha en `10.0.0.60:8080` — nunca se iban a encontrar, sin
+importar nada de la tabla 60 ni el vigilante.
+
+**Trampa adicional encontrada al aplicar el fix:** `sudo docker compose up -d policy_mapper` **no reinicia
+el proceso si compose no detecta un cambio en la definición del servicio** — y editar un archivo dentro de
+un volumen montado (`overlays/r2-policy`) no cuenta como cambio para docker compose. Varios intentos de
+`up -d` dejaron corriendo el mismo proceso de siempre (con la política vieja ya cargada en memory,
+`POLITICA` es module-level) sin error visible. Hace falta `--force-recreate` (o `docker restart
+policy_mapper`) para que el proceso relea `policy.yaml`/`policy.local.yaml` del disco.
+
+**Fix aplicado:**
+1. Se quitó la sección `portal:` de `policy.local.yaml` en ctrl-2 (quedó con solo `trusted`/`reenvio`, que sí
+   son overrides legítimos de este despliegue). Backup dejado en
+   `policy.local.yaml.bak-intento2`.
+2. `sudo python3 infra/ctrl/backup_mapper_sessions.py && sudo docker compose up -d --force-recreate
+   policy_mapper` (preserva sesiones Y fuerza la relectura del archivo).
+3. `POST /policy/sync` para re-empujar a todos los switches.
+4. Verificado: medición de pps antes/después sin tormenta (~1.2 pps máx); tabla 0 de `acc-1`/`acc-2` ya trae
+   `IPV4_DST=10.0.0.60/32, TCP_DST=8080 → GOTO TABLA 60`; **`nc -zv 10.0.0.60 8080` desde `h2` (en cuarentena)
+   ahora responde "succeeded"**.
+
+**Pendiente:** falta probar el login real del portal (punto 1 de la lista de Dani) y el ascenso alumno→
+profesor (punto 6) — la conectividad de red ya no es el bloqueo. Avisar a Dani que lo de tabla 60/vigilante
+era una pista falsa, no hace falta que su equipo lo revise.
+
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 
 <details>
