@@ -146,7 +146,7 @@ LOGO = ('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox=
 
 def pagina(titulo, cuerpo):
     return f"""<!doctype html>
-<html lang="es" data-bs-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="es" data-bs-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(titulo)}</title><link rel="stylesheet" href="/static/tabler.min.css">
 <style>:root{{--tblr-font-sans-serif:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif}}</style></head>
 <body class="d-flex flex-column"><div class="page page-center"><div class="container container-tight py-4">
