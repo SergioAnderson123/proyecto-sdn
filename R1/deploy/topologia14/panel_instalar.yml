@@ -19,7 +19,7 @@
     accion: instalar                 # instalar | quitar
     forzar: false                    # true = no comprobar la memoria libre
     memoria_minima_mb: 300
-    escuchar: 127.0.0.1
+    escuchar: 0.0.0.0
     puerto: 8480
     maestros_validos: "ctrl2"  # nodos de ONOS que pueden mandar en los switches porque sirven 802.1X (RADIUS, LDAP, mapper); si manda otro, el panel avisa. Vacio = no se comprueba
     vm_switch: "core-1=sw-core-1:5813,core-2=sw-core-2:5814,acc-1=sw-acc-1:5812,acc-2=sw-acc-2:5811,borde=switch-borde:"   # nombre del switch = VM:puerto SSH del borde (para decir donde ejecutar cada comando de ovs-ofctl)
