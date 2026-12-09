@@ -3,9 +3,12 @@
 # ORDEN: desplegar PRIMERO el mapper que acepta `ip` (docs/NOTA_PORTAL_MAC_POR_IP.md, de R1); con el mapper anterior el portal nuevo funciona igual que el viejo en capa 2 y en capa 3 sigue sin identificar al cliente.
 #   PLAYBOOK=portal_actualizar.yml ./lanzar.sh                       # copia el servidor nuevo (con copia de seguridad del anterior) y reinicia r1-portal
 #   PLAYBOOK=portal_actualizar.yml ./lanzar.sh -e accion=revertir    # vuelve al servidor anterior
-# ip_portal/puerto_portal (8-dic-2026): son solo para el paso de verificacion de abajo (el curl), no se escriben en ningun lado; deben coincidir con el
-# MAPPER_URL/PORTAL_IP/PORTAL_PUERTOS reales de /etc/systemd/system/r1-portal.service (hoy: ctrl-2 unico, 10.0.0.60:8080 - ver
-# docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md de redesign/arch-v2 para el detalle de por que cambiaron).
+# ip_portal/puerto_portal: usados tanto para el paso de verificacion de abajo (el curl) como para fijar las lineas
+# Environment= del servicio (ver tarea "Fijar las variables de entorno..."), que hoy (8-dic-2026, ctrl-2 unico) deben
+# ser MAPPER_URL=http://{{ mapper_ip }}:5000, PORTAL_IP=10.0.0.60, PORTAL_PUERTOS=8080,8083 - ver
+# docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md de redesign/arch-v2 para el detalle de por que cambiaron (antes:
+# arquitectura de 3 nodos / gateway HA). Si la arquitectura cambia de nuevo, actualizar estas vars, no los valores
+# que trae hoy /etc/systemd/system/r1-portal.service.
 - name: Actualizar el portal cautivo en el server
   hosts: server
   become: true
@@ -16,7 +19,34 @@
     destino: /opt/portal
     ip_portal: 10.0.0.60
     puerto_portal: 8080
+    puerto_desvio: 8083
+    mapper_ip: 192.168.201.2
   tasks:
+    - name: Fijar las variables de entorno del servicio (ctrl-2 unico)
+      block:
+        - name: Environment=MAPPER_URL
+          ansible.builtin.lineinfile:
+            path: /etc/systemd/system/r1-portal.service
+            regexp: '^Environment=MAPPER_URL='
+            line: "Environment=MAPPER_URL=http://{{ mapper_ip }}:5000"
+          register: env_mapper
+        - name: Environment=PORTAL_IP
+          ansible.builtin.lineinfile:
+            path: /etc/systemd/system/r1-portal.service
+            regexp: '^Environment=PORTAL_IP='
+            line: "Environment=PORTAL_IP={{ ip_portal }}"
+          register: env_ip
+        - name: Environment=PORTAL_PUERTOS
+          ansible.builtin.lineinfile:
+            path: /etc/systemd/system/r1-portal.service
+            regexp: '^Environment=PORTAL_PUERTOS='
+            line: "Environment=PORTAL_PUERTOS={{ puerto_portal }},{{ puerto_desvio }}"
+          register: env_puertos
+        - name: Recargar systemd si alguna linea cambio
+          ansible.builtin.systemd:
+            daemon_reload: true
+          when: env_mapper.changed or env_ip.changed or env_puertos.changed
+
     - name: Volver al servidor anterior
       when: accion == 'revertir'
       block:
