@@ -115,3 +115,21 @@ def test_roles_cuentas_y_equipos_se_reenvian_con_el_token_y_nunca_desde_el_tunel
     assert pedir(base + "/api/admin/roles", "GET")[0] == 401 and llamadas == []
     tunel, otras = servidor(ip="127.0.0.1")
     assert pedir(tunel + "/api/admin/roles", "GET", TOKEN)[0] == 403 and otras == []
+
+
+def test_ajustes_de_roles_actuales_se_reenvian_con_el_token_y_la_politica_en_vivo(servidor):
+    base, llamadas = servidor()
+    c = {**JSON, **TOKEN}
+    assert pedir(base + "/api/admin/rolesbase", "POST", c, json.dumps({"nombre": "alumno", "servicios": ["print_server"]}).encode())[0] == 200
+    assert pedir(base + "/api/admin/rolesbase?nombre=alumno", "DELETE", TOKEN)[0] == 200
+    assert [(m, u.replace(MAPPER, ""), cu) for m, u, cu, _ in llamadas] == [("POST", "/panel/roles-base/alumno", {"servicios": ["print_server"], "acceso": []}),
+                                                                           ("DELETE", "/panel/roles-base/alumno", None)]
+    assert pedir(base + "/api/admin/rolesbase", "POST", c, b'{"nombre":"alumno","servicios":"print_server"}')[0] == 400
+    assert pedir(base + "/api/admin/rolesbase", "POST", {**JSON}, b'{"nombre":"alumno","servicios":[]}')[0] == 401
+
+
+def test_la_politica_en_vivo_solo_se_acepta_si_tiene_la_forma_esperada():
+    ok = {"roles": [{"rol": "alumno", "matriz": "student", "tabla": 20}], "matriz": {"student": {"print_server": True}}}
+    assert Permisos(MAPPER, lambda m, u, c=None, t="": (200, ok)).efectiva() == ok
+    assert Permisos(MAPPER, lambda m, u, c=None, t="": (200, {"roles": "x"})).efectiva() is None
+    assert Permisos(MAPPER, lambda m, u, c=None, t="": (502, {"error": "x"})).efectiva() is None

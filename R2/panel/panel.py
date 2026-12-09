@@ -281,7 +281,11 @@ def hacer_manejador(rec: Recolector, historial: "datos.Historial", roles_admin, 
                 a = config.archivo(q.get("id", ""))
                 return self._json({"archivo": a}) if a else self._json({"error": "archivo desconocido"}, 404)
             if config is not None and ruta == "/api/politica":
-                return self._json(dict(config.estado(), politica=config.politica()))
+                pol = config.politica()
+                vivo = permisos.efectiva() if permisos is not None and pol and "error" not in pol else None
+                if vivo:      # lo hecho desde el panel se ve al instante; flujos por rol y comparación siguen siendo de la foto de panel_config.yml
+                    pol = dict(pol, roles=vivo["roles"], matriz=vivo["matriz"], en_vivo=True)
+                return self._json(dict(config.estado(), politica=pol))
             if config is not None and lector is not None and ruta == "/api/politica/comparar":
                 codigo, cuerpo = respuesta_comparar(q, est, lector, config, vm_switch, acceso_ssh)
                 return self._json(cuerpo, codigo)

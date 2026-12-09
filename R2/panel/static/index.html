@@ -102,7 +102,7 @@
 
   <section id="v-politicas" hidden>
     <h2>Políticas de acceso (R2) <span id="pol-info" class="cuenta"></span></h2>
-    <p class="ayuda">Lo que dicen <span class="mono">policy.yaml</span> y <span class="mono">policy.local.yaml</span>, interpretado con el mismo código del Policy Mapper. Solo lectura: cambiar la política es un cambio del repositorio y un reinicio de cada réplica.</p>
+    <p class="ayuda">Lo que dicen <span class="mono">policy.yaml</span> y <span class="mono">policy.local.yaml</span>, interpretado con el mismo código del Policy Mapper. Solo lectura aquí: los servicios de cada rol se cambian en «Roles y cuentas». Roles y matriz se leen en vivo del mapper; «Reglas que R2 instala» y la comparación con un switch salen de la foto (<span class="mono">panel_config.yml</span>) y se actualizan al repetirla.</p>
     <p id="pol-error" class="error"></p>
     <h3>Roles</h3>
     <table id="t-roles"><thead><tr><th>Rol (grupo LDAP)</th><th>Matriz</th><th>Tabla y VLAN</th><th>Puede alcanzar</th><th>No puede</th></tr></thead><tbody></tbody></table>
@@ -177,6 +177,9 @@
     <p id="rol-aviso" class="ayuda"></p>
     <p id="rol-error" class="error"></p>
     <div id="rol-edicion" hidden>
+      <h3>Servicios de los roles actuales</h3>
+      <p class="ayuda">Marca lo que cada rol alcanza y pulsa Guardar: se aplica a los switches al instante, también a quien ya tiene sesión. «Restaurar» vuelve a lo que dice policy.yaml. <span class="mono">admin_panel</span> y <span class="mono">network_management</span> no se tocan desde aquí. Los cambios se ven en la pestaña Políticas.</p>
+      <table id="t-base"><thead><tr><th>Rol</th><th>Tabla y VLAN</th><th>Servicios que alcanza</th><th></th></tr></thead><tbody></tbody></table>
       <h3>Rol nuevo (o cambiar uno propio)</h3>
       <form id="f-rolnuevo" class="filtros">
         <label>Nombre <input id="rol-nombre" placeholder="p. ej. laboratorio" required></label>

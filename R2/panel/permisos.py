@@ -41,20 +41,25 @@ class Permisos:
 
     def _roles(self, metodo: str, que: str, q: dict, cuerpo: dict, token: str):
         """Roles propios, cuentas del portal y equipos con certificado: el mapper valida y aplica."""
-        permitido = {"roles": ("GET", "POST", "DELETE"), "cuentas": ("POST", "DELETE"), "equipos": ("POST",)}
+        permitido = {"roles": ("GET", "POST", "DELETE"), "cuentas": ("POST", "DELETE"), "equipos": ("POST",), "rolesbase": ("POST", "DELETE")}
         if metodo not in permitido[que]:
             return 404, {"error": "no existe"}
         if not token:
             return 401, {"error": "inicie sesión para hacer cambios"}
         if metodo == "GET":
             return self.llamar("GET", f"{self.mapper}/panel/roles", None, token)
-        clave_nombre = "nombre" if que == "roles" else "usuario"
+        clave_nombre = "nombre" if que in ("roles", "rolesbase") else "usuario"
         nombre = (q if metodo == "DELETE" else cuerpo).get(clave_nombre)
         if not (isinstance(nombre, str) and USUARIO_VALIDO.match(nombre)):
             return 400, {"error": f"{clave_nombre} no válido"}
-        destino = f"{self.mapper}/panel/{que}/{urllib.parse.quote(nombre, safe='')}"
+        destino = f"{self.mapper}/panel/{'roles-base' if que == 'rolesbase' else que}/{urllib.parse.quote(nombre, safe='')}"
         if metodo == "DELETE":
             return self.llamar("DELETE", destino, None, token)
+        if que == "rolesbase":
+            servicios = cuerpo.get("servicios")
+            if not (isinstance(servicios, list) and all(isinstance(v, str) for v in servicios)):
+                return 400, {"error": "lista de servicios no válida"}
+            return self.llamar("POST", destino, {"servicios": servicios, "acceso": []}, token)
         if que == "roles":
             servicios, acceso = cuerpo.get("servicios"), cuerpo.get("acceso")
             if not all(isinstance(x, list) and x and all(isinstance(v, str) for v in x) for x in (servicios, acceso)):
@@ -70,6 +75,11 @@ class Permisos:
             return 400, {"error": "la contraseña debe tener de 8 a 64 caracteres"}
         return self.llamar("POST", f"{self.mapper}/panel/cuentas", {"usuario": nombre, "clave": clave, "rol": rol}, token)
 
+    def efectiva(self):
+        """Roles y matriz tal como los aplica el mapper ahora (sin token: es solo lectura), o None si no contesta."""
+        codigo, d = self.llamar("GET", f"{self.mapper}/policy/efectiva", None, "")
+        return d if codigo == 200 and isinstance(d.get("roles"), list) and isinstance(d.get("matriz"), dict) else None
+
     def atender(self, metodo: str, ruta: str, q: dict, cuerpo: dict, token: str):
         """(código, dict) de las rutas /api/admin/*."""
         if ruta == "/api/admin/login" and metodo == "POST":
@@ -79,7 +89,7 @@ class Permisos:
             return self.llamar("POST", f"{self.mapper}/panel/login", {"usuario": usuario, "clave": clave})
         if ruta == "/api/admin/logout" and metodo == "POST":
             return self.llamar("POST", f"{self.mapper}/panel/logout", None, token)
-        if ruta in ("/api/admin/roles", "/api/admin/cuentas", "/api/admin/equipos"):
+        if ruta in ("/api/admin/roles", "/api/admin/cuentas", "/api/admin/equipos", "/api/admin/rolesbase"):
             return self._roles(metodo, ruta.rsplit("/", 1)[1], q, cuerpo, token)
         if ruta != "/api/admin/excepciones" or metodo not in ("GET", "POST", "DELETE"):
             return 404, {"error": "no existe"}

@@ -93,6 +93,7 @@
     - name: Ejecutar el exportador
       ansible.builtin.command: python3 {{ repo }}/R2/panel/exportar_config.py --carpeta {{ trabajo }} --salida {{ trabajo }}/config.json
       environment:
+        PANEL_MAPPER_URL: "{{ mapper_url_roles | default('http://192.168.201.2:5000') }}"     # roles propios y ajustes hechos desde el panel (los guarda el mapper)
         PANEL_CODIGO_POLITICA: "{{ codigo_politica | default(carpeta_politica | default('')) }}"     # -e codigo_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy: lo esperado se calcula con el policy_tables que corre el mapper (otra rama que este clon)
       register: exportado
       changed_when: false

@@ -337,7 +337,7 @@ async function pintarPoliticas() {
   const d = await api("/api/politica");
   const pol = d.politica;
   politicaCache = pol;
-  $("pol-info").textContent = d.disponible ? "(foto de hace " + duracion(d.edad_s) + (pol && pol.origen ? ", de la copia de " + pol.origen : "") + ")" : "";
+  $("pol-info").textContent = d.disponible ? "(foto de hace " + duracion(d.edad_s) + (pol && pol.origen ? ", de la copia de " + pol.origen : "") + (pol && pol.en_vivo ? "; roles y matriz en vivo" : "") + ")" : "";
   const err = $("pol-error");
   err.textContent = !d.disponible ? (d.error || "Todavía no hay foto de la configuración.") : (pol && pol.error ? "No se pudo interpretar la política: " + pol.error : "");
   for (const id of ["t-roles", "t-servicios", "t-rol"]) vaciar($(id).tBodies[0]);
@@ -346,7 +346,7 @@ async function pintarPoliticas() {
   const matriz = pol.matriz;
   for (const r of pol.roles) {
     const m = matriz[r.matriz] || {};
-    fila($("t-roles").tBodies[0], [r.rol, r.matriz, r.tabla, Object.keys(m).filter((s) => m[s] === true && pol.servicios[s]).join(", ") || "—", Object.keys(m).filter((s) => m[s] !== true).join(", ") || "—"]);
+    fila($("t-roles").tBodies[0], [r.rol + (r.propio ? " (propio)" : r.ajustado ? " (ajustado)" : ""), r.matriz, r.tabla, Object.keys(m).filter((s) => m[s] === true && pol.servicios[s]).join(", ") || "—", Object.keys(m).filter((s) => m[s] !== true).join(", ") || "—"]);
   }
   const matrices = Object.keys(matriz);
   const cab = document.createElement("tr");
@@ -628,6 +628,33 @@ async function pintarRoles() {
     m.appendChild(c);
     m.appendChild(document.createTextNode(s));
     caja.appendChild(m);
+  }
+  const tb = $("t-base").tBodies[0];
+  vaciar(tb);
+  for (const b of d.base || []) {
+    const det = document.createElement("details");
+    det.className = "desplegable";
+    const resumen = el("summary", b.servicios.join(", ") || "ninguno");
+    const caja = el("div", null, "opciones");
+    det.appendChild(resumen);
+    det.appendChild(caja);
+    const marcas = [];
+    for (const s of d.servicios) {
+      const m = el("label");
+      const c = document.createElement("input");
+      c.type = "checkbox";
+      c.value = s;
+      c.checked = b.servicios.includes(s);
+      c.addEventListener("change", () => { resumen.textContent = marcas.filter((x) => x.checked).map((x) => x.value).join(", ") || "ninguno"; });
+      marcas.push(c);
+      m.appendChild(c);
+      m.appendChild(document.createTextNode(s));
+      caja.appendChild(m);
+    }
+    const acciones = el("span");
+    acciones.appendChild(boton("Guardar", () => accionRoles(() => admin("POST", "/api/admin/rolesbase", { nombre: b.rol, servicios: marcas.filter((x) => x.checked).map((x) => x.value) }))));
+    if (b.ajustado) { acciones.appendChild(document.createTextNode(" ")); acciones.appendChild(boton("Restaurar", () => accionRoles(() => admin("DELETE", "/api/admin/rolesbase?nombre=" + encodeURIComponent(b.rol))))); }
+    fila(tb, [b.rol + (b.ajustado ? " (ajustado)" : ""), b.tabla, det, acciones]);
   }
   const tr = $("t-propios").tBodies[0];
   vaciar(tr);
