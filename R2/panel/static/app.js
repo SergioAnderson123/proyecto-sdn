@@ -348,7 +348,9 @@ async function pintarPoliticas() {
     const m = matriz[r.matriz] || {};
     fila($("t-roles").tBodies[0], [r.rol + (r.propio ? " (propio)" : r.ajustado ? " (ajustado)" : ""), r.matriz, r.tabla, Object.keys(m).filter((s) => m[s] === true && pol.servicios[s]).join(", ") || "—", Object.keys(m).filter((s) => m[s] !== true).join(", ") || "—"]);
   }
-  const matrices = Object.keys(matriz);
+  // Los roles propios salen en la tabla de roles de arriba, no como columna: con varios la matriz se saturaría
+  const propias = new Set(pol.roles.filter((r) => r.propio).map((r) => r.matriz));
+  const matrices = Object.keys(matriz).filter((m) => !propias.has(m));
   const cab = document.createElement("tr");
   for (const h of ["Servicio"].concat(matrices)) cab.appendChild(el("th", h));
   $("t-matriz").tHead.appendChild(cab);
