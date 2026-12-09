@@ -1237,10 +1237,19 @@ async def panel_ver_excepciones(usuario_panel: str = Depends(_verificar_panel)):
     return {
         "cuentas": await asyncio.to_thread(portal_auth.usuarios_de_grupos, grupos),   # a quién se le puede dar una excepción
         "roles": sec["roles"], "no_excepcionables": excepciones.no_excepcionables_efectivos(POLITICA, sec["no_excepcionables"]),
+        "ya_del_rol": _servicios_de_los_roles(sec["roles"]),   # lo que esas cuentas ya alcanzan sin excepción
         "lista": [{"usuario": e["usuario"], "servicios": e["servicios"], "motivo": e["motivo"],
                   "hasta": e["hasta"].isoformat() if e["hasta"] else None} for e in sec["lista"]],
         "services": sorted(POLITICA.get("services", {}).keys()),
     }
+
+
+def _servicios_de_los_roles(roles) -> list:
+    """Servicios con IP que TODOS esos roles ya tienen permitidos por la matriz."""
+    conjuntos = [{s for s, ok in policy_tables.servicios_permitidos(POLITICA, POLITICA["roles"][r]["matriz"]).items() if ok}
+                 for r in roles if r in POLITICA.get("roles", {})]
+    comunes = set.intersection(*conjuntos) if conjuntos else set()
+    return sorted(comunes & set(POLITICA.get("services", {})))
 
 
 def _ruta_excepciones() -> str:

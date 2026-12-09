@@ -328,3 +328,9 @@ def test_el_panel_de_administracion_nunca_se_puede_dar_por_excepcion(mundo):
 def test_la_lista_de_cuentas_son_las_del_grupo_de_los_roles_con_excepcion(mundo):
     cab = {"Authorization": f"Bearer {_token_panel(mundo)}"}
     assert mundo["http"].get("/panel/excepciones", headers=cab).json()["cuentas"] == ["profesor01", "profesor02"]
+
+
+def test_el_get_dice_que_servicios_ya_tiene_el_rol(mundo):
+    cab = {"Authorization": f"Bearer {_token_panel(mundo)}"}
+    ya = mundo["http"].get("/panel/excepciones", headers=cab).json()["ya_del_rol"]
+    assert "grade_system" in ya and "student_records" not in ya and "admin_panel" not in ya and "internet" not in ya
