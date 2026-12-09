@@ -233,3 +233,30 @@ Todo con mediciones de pps (siempre por debajo de 4 pps por puerto) y con OK pas
 3. ~~Portal cautivo (invitado y ascenso)~~ **hecho el 8-dic por osamita2507**: el portal apunta a ctrl-2 y `10.0.0.60:8080` (HTTPS), con login de invitado y ascenso alumno→docente probados; detalle en `docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md`. Tras ese cambio hay que volver a correr `panel_config.yml` para que la comparación del panel use la política nueva.
 4. Reinicio de ONOS (reinstalar las apps) y del server (netplan) sin probar.
 5. Portar los playbooks y el agente 802.1X al layout de arch-v2, o mantener el procedimiento documentado. R5 no se trató aquí: su trabajo está en `docs/R5_DESPLIEGUE.md`.
+
+## 12. 8 y 9-dic: portal, ascenso, panel con edición y roles propios (hecho y validado)
+
+| Qué | Resultado |
+|---|---|
+| Equipos solo de alumno | h1 = `alumno01`, h2 = `alumno02`; el docente se obtiene por el ascenso del portal. Ciclo completo validado: subir a docente, usar `8101`, cerrar y volver a alumno |
+| Casilla «Mostrar contraseña» | En el acceso y en el ascenso del portal |
+| Servicios del servidor | Los publica Podman rootless; quedaron con unidades `systemd --user` y `Linger=yes` (no probado con un reinicio) |
+| Flujos huérfanos | `policy/sync` no borra: 23 flujos del portal viejo se borraron por id; el panel quedó en 0 faltan y 0 sobran |
+| Certificado usado en otro equipo | El mapper lo registra como «conflicto» y la página del intruso lo muestra; antes pasaba sin rastro |
+| Agente 802.1X | No muestra como concedida la sesión de otra persona en la misma MAC; preselecciona la identidad propia del equipo |
+| Panel con edición | Permisos por usuario con sus reglas visibles en los switches; roles propios; ajustes de los roles actuales; cuentas del portal; equipos con certificado; Políticas y Comparar en vivo. Ver `docs/PANEL_ROLES_PERMISOS_CUENTAS.md` |
+| Superadmin | Reparado tras perder su flujo (cerrar sesión y volver a arrancar el equipo); un `dhclient` viejo retenía su interfaz |
+
+### Hallazgos de esos dos días
+- **`wpa_supplicant` suelto en h1** (lanzado a mano con `profesor01`): reautenticaba cada minuto y el mapper anulaba el ascenso. Se detecta con `ps -o pid,cmd -C wpa_supplicant`.
+- **Desplegar el mapper:** `deploy_mapper_preserving_sessions.sh` usa `up -d` y no reinicia si solo cambió código montado; hay que usar `up -d --no-deps --force-recreate policy_mapper` tras el respaldo de sesiones.
+- **La política local** (`policy.local.yaml`) con su propia sección `portal:` pisaba toda la de `policy.yaml`.
+- **Sesión sin flujo:** el mapper la conserva y ONOS no la tiene; reautenticar no la repone.
+- **Bloqueo por identidad ajena:** usar el certificado de un equipo en otro, con su dueño sin sesión, bloquea la MAC del intruso (lista negra de 600 s sin tráfico).
+
+### Pendiente (actualizado)
+1. Cuenta del portal con un rol propio, probada en la red real.
+2. Reinicio de ONOS y del server.
+3. Que `110_superadmin_equipo.yml -e accion=parar` lea la clave del agente de ctrl-2 (hoy la lee de ctrl-1).
+4. «Denegar gana» de Sergio, aún sin portar a esta rama.
+5. Roles por certificado dependen de que RADIUS acepte sin nombrar el rol: repetir la prueba si se reconstruye RADIUS.

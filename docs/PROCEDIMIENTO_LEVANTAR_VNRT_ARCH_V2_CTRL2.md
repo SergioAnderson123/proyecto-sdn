@@ -117,14 +117,14 @@ Esperado: `/sessions` muestra `superadmin01@example.org` con VLAN 45 y rol Super
 **Certificado:** si `emitir_cliente_nuevo.sh` dice que ya existe uno válido y no están los archivos, se revoca la entrada (`openssl ca -revoke <serie>.pem -keyfile ca.key -cert ca.pem -config ca.cnf -passin pass:whatever`) y se emite otro; luego se actualizan `index.txt`, `serial` y el `.pem` público en el repo. Antes de `git pull` en el borde hay que descartar los cambios locales de `index.txt`.
 Marcha atrás: `110 ... -e accion=quitar`, quitar la entrada y el grupo del LDAP (`ldapdelete`) y, si hiciera falta, recrear RADIUS con la versión anterior del archivo.
 
-## 6 quater. Roles propios, cuentas y permisos desde el panel (9-dic; roles y cuentas SIN probar en vivo)
-El panel del server (`R2/panel`, `localhost:8490` por el puente del superadmin) tiene «Permisos por usuario» y «Roles y cuentas». Piden la clave de `superadmin01`; por el túnel de solo lectura no se edita. El panel reenvía al mapper (`/panel/*`), que es quien valida y aplica.
-- **Roles propios:** se guardan en `/var/lib/sdn-policy-mapper/roles.yaml` (`ROLES_PATH`), sin tocar `policy.yaml`. Cada uno recibe una tabla libre (= VLAN) y solo los servicios marcados; `admin_panel` y `network_management` no se pueden dar. Acceso por rol: ascenso desde un equipo de alumno, cuenta directa y/o equipo con certificado. Al guardar o borrar se rehace su tabla en los switches.
-- **Cuentas del portal:** para docente, invitado o un rol propio con acceso por portal. Clave de 8 o más, guardada con hash en LDAP. Solo se borran las creadas desde el panel.
-- **Equipos con certificado:** un equipo existente pasa al grupo LDAP `rol_<nombre>` (o vuelve a `alumno`); se cierra su sesión y hay que volver a conectar. El certificado no cambia y **RADIUS no se toca**: si RADIUS no nombra el rol, el mapper lo busca en los grupos LDAP. El superadmin no se puede mover.
-- **Servicios de los roles actuales** (docente, alumno, invitado, soporte): se marcan en «Roles y cuentas»; se guardan como `ajustes` en `roles.yaml` y se aplican al instante a las tablas de los switches (también a quien ya tiene sesión). «Restaurar» vuelve a `policy.yaml`. No se tocan `admin_panel`, `network_management` ni el superadmin.
-- **Pestaña Políticas:** roles y matriz se leen en vivo del mapper (`GET /policy/efectiva`). «Reglas que R2 instala» y la comparación con un switch salen de la foto: repetir `panel_config.yml` (ahora pide los roles propios y ajustes al mapper con `PANEL_MAPPER_URL`, por defecto `http://192.168.201.2:5000`).
-- Desplegar: mapper con `--force-recreate` (§8, hay variable nueva en compose) y `panel_instalar.yml`.
+## 6 quater. Permisos, roles propios, cuentas y equipos con certificado desde el panel (9-dic, validado en vivo)
+Detalle, rutas, protecciones, comprobaciones y trampas en **`docs/PANEL_ROLES_PERMISOS_CUENTAS.md`**. Resumen para operar:
+- Editar solo desde el equipo superadmin (puente `localhost:8490`) y con la clave de `superadmin01`; el túnel `8480` es de solo lectura. El panel reenvía al mapper, que valida y aplica.
+- Se guardan fuera de `policy.yaml`, en el volumen del mapper: `excepciones.yaml` (`EXCEPCIONES_PATH`) y `roles.yaml` (`ROLES_PATH`, con los roles propios y los `ajustes` de los roles actuales). Borrar `roles.yaml` lo deja todo como estaba.
+- Un rol por **certificado** no toca RADIUS: el equipo pasa al grupo LDAP `rol_<nombre>` y el mapper lo resuelve. Validado con `alumno02` (h2) y `alumno01` (h1).
+- **Sin probar en la red real:** crear una cuenta del portal con un rol propio y subir un equipo con ella (solo pruebas automáticas).
+- **Desplegar:** mapper con reinicio forzado (variables nuevas en `infra/ctrl/compose.yml`) y `panel_instalar.yml`; recargar el navegador con `Ctrl+F5`.
+- `admin_panel` y `network_management` no se dan a ningún rol ni excepción.
 
 ## 7. Verificación (resultados esperados)
 | Prueba | Esperado |
