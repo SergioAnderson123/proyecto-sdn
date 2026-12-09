@@ -633,7 +633,14 @@ async function pintarRoles() {
   }
   const tb = $("t-base").tBodies[0];
   vaciar(tb);
-  for (const b of d.base || []) {
+  // Una sola tabla para todos los roles: los de policy.yaml y los que se crearon aquí. `datos` = {nombre, tabla, servicios, etiqueta, entrada, guardar, extra}
+  const roles = (d.base || []).map((b) => ({ nombre: b.rol, tabla: b.tabla, servicios: b.servicios, etiqueta: b.rol + (b.ajustado ? " (ajustado)" : ""), entrada: "de policy.yaml",
+    guardar: (servicios) => admin("POST", "/api/admin/rolesbase", { nombre: b.rol, servicios }),
+    extra: b.ajustado ? boton("Restaurar", () => accionRoles(() => admin("DELETE", "/api/admin/rolesbase?nombre=" + encodeURIComponent(b.rol)))) : null }))
+    .concat(d.roles.map((r) => ({ nombre: r.nombre, tabla: r.tabla, servicios: r.servicios, etiqueta: r.nombre + " (propio)", entrada: r.acceso.join(", "),
+      guardar: (servicios) => admin("POST", "/api/admin/roles", { nombre: r.nombre, servicios, acceso: r.acceso }),
+      extra: boton("Borrar", () => accionRoles(() => admin("DELETE", "/api/admin/roles?nombre=" + encodeURIComponent(r.nombre)))) })));
+  for (const b of roles) {
     const det = document.createElement("details");
     det.className = "desplegable";
     const resumen = el("summary", b.servicios.join(", ") || "ninguno");
@@ -654,15 +661,10 @@ async function pintarRoles() {
       caja.appendChild(m);
     }
     const acciones = el("span");
-    acciones.appendChild(boton("Guardar", () => accionRoles(() => admin("POST", "/api/admin/rolesbase", { nombre: b.rol, servicios: marcas.filter((x) => x.checked).map((x) => x.value) }))));
-    if (b.ajustado) { acciones.appendChild(document.createTextNode(" ")); acciones.appendChild(boton("Restaurar", () => accionRoles(() => admin("DELETE", "/api/admin/rolesbase?nombre=" + encodeURIComponent(b.rol))))); }
-    fila(tb, [b.rol + (b.ajustado ? " (ajustado)" : ""), b.tabla, det, acciones]);
+    acciones.appendChild(boton("Guardar", () => accionRoles(() => b.guardar(marcas.filter((x) => x.checked).map((x) => x.value)))));
+    if (b.extra) { acciones.appendChild(document.createTextNode(" ")); acciones.appendChild(b.extra); }
+    fila(tb, [b.etiqueta, b.tabla, det, b.entrada, acciones]);
   }
-  const tr = $("t-propios").tBodies[0];
-  vaciar(tr);
-  for (const r of d.roles) fila(tr, [r.nombre, r.tabla, r.servicios.join(", "), r.acceso.join(", "),
-    boton("Borrar", () => accionRoles(() => admin("DELETE", "/api/admin/roles?nombre=" + encodeURIComponent(r.nombre))))]);
-  if (!d.roles.length) fila(tr, ["Sin roles propios", "", "", "", ""]);
   opciones($("cta-rol"), d.roles_cuenta, "Elegir rol…");
   const tc = $("t-cuentas").tBodies[0];
   vaciar(tc);

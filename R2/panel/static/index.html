@@ -178,9 +178,10 @@
     <p id="rol-error" class="error"></p>
     <div id="rol-edicion" hidden>
       <h3>Servicios de los roles actuales</h3>
-      <p class="ayuda">Marca lo que cada rol alcanza y pulsa Guardar: se aplica a los switches al instante, también a quien ya tiene sesión. «Restaurar» vuelve a lo que dice policy.yaml. <span class="mono">admin_panel</span> y <span class="mono">network_management</span> no se tocan desde aquí. Los cambios se ven en la pestaña Políticas.</p>
-      <table id="t-base"><thead><tr><th>Rol</th><th>Tabla y VLAN</th><th>Servicios que alcanza</th><th></th></tr></thead><tbody></tbody></table>
-      <h3>Rol nuevo (o cambiar uno propio)</h3>
+      <p class="ayuda">Marca lo que cada rol alcanza (los de policy.yaml y los creados aquí) y pulsa Guardar: se aplica a los switches al instante, también a quien ya tiene sesión. «Restaurar» vuelve a lo que dice policy.yaml. <span class="mono">admin_panel</span> y <span class="mono">network_management</span> no se tocan desde aquí. Los cambios se ven en la pestaña Políticas.</p>
+      <table id="t-base"><thead><tr><th>Rol</th><th>Tabla y VLAN</th><th>Servicios que alcanza</th><th>Cómo se entra</th><th></th></tr></thead><tbody></tbody></table>
+      <h3>Rol nuevo</h3>
+      <p class="ayuda">Los roles que crees aparecen arriba, en la misma tabla, con sus servicios editables y el botón Borrar.</p>
       <form id="f-rolnuevo" class="filtros">
         <label>Nombre <input id="rol-nombre" placeholder="p. ej. laboratorio" required></label>
         <div class="campo">Servicios <details class="desplegable"><summary id="rol-elegidos">Elegir…</summary><div id="rol-servicios" class="opciones"></div></details></div>
@@ -191,7 +192,6 @@
         </div>
         <button type="submit">Guardar rol</button>
       </form>
-      <table id="t-propios"><thead><tr><th>Rol</th><th>Tabla y VLAN</th><th>Servicios</th><th>Cómo se entra</th><th></th></tr></thead><tbody></tbody></table>
       <h3>Cuentas del portal</h3>
       <form id="f-cuenta" class="filtros">
         <label>Usuario <input id="cta-usuario" autocomplete="off" required></label>
