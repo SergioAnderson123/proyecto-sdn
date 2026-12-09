@@ -1511,6 +1511,19 @@ async def politica_efectiva():
     return {"roles": roles, "matriz": matriz}
 
 
+@app.get("/policy/esperados/{dpid:path}")
+async def politica_esperados(dpid: str):
+    """Los flujos que R2 instalaría en ese switch con la política de AHORA (incluye roles propios y ajustes): el panel los compara con los de ONOS sin depender de una foto."""
+    return {"dpid": dpid, "flujos": policy_tables.flujos_dispositivo(POLITICA, dpid)}
+
+
+@app.get("/policy/por-rol")
+async def politica_por_rol():
+    """Las reglas de la tabla de cada rol, como las instala un switch de acceso (el primero de `portal.switches`)."""
+    acceso = ((POLITICA.get("portal") or {}).get("switches") or ["of:0000000000000000"])[0]
+    return {"dpid": acceso, "roles": {r: policy_tables.flujos_tabla_rol(POLITICA, acceso, r, int(d["tabla"])) for r, d in POLITICA["roles"].items()}}
+
+
 @app.post("/panel/cuentas")
 async def panel_crear_cuenta(c: CuentaNueva, usuario_panel: str = Depends(_verificar_panel)):
     """Cuenta del portal para docente, invitado o un rol propio con acceso por portal. La clave va a LDAP con hash y no se registra."""

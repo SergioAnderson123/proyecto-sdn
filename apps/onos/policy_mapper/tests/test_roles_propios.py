@@ -196,3 +196,19 @@ def test_los_ajustes_no_tocan_lo_que_no_debe(panel):
     assert policy_tables.servicios_permitidos(pm.POLITICA, "administrator")["network_management"] is True
     assert policy_tables.servicios_permitidos(pm.POLITICA, "laboratorio") == {"virtual_library": True, "print_server": True}
     assert roles_propios.leer(os.environ["ROLES_PATH"]).keys() == {"laboratorio"}
+
+
+def test_el_mapper_entrega_lo_esperado_con_los_roles_propios(panel):
+    _crear_rol(panel)
+    tabla = pm.POLITICA["roles"]["laboratorio"]["tabla"]
+    esperados = panel["http"].get("/policy/esperados/of:0000e6925d87354b").json()["flujos"]
+    assert any(f["tableId"] == tabla for f in esperados)
+    por_rol = panel["http"].get("/policy/por-rol").json()
+    assert {"docente", "alumno", "laboratorio"} <= set(por_rol["roles"]) and all(f["tableId"] == tabla for f in por_rol["roles"]["laboratorio"])
+
+
+def test_la_politica_efectiva_incluye_los_roles_propios(panel):
+    _crear_rol(panel)
+    efectiva = panel["http"].get("/policy/efectiva").json()
+    assert next(r for r in efectiva["roles"] if r["rol"] == "laboratorio") == {"rol": "laboratorio", "matriz": "laboratorio", "tabla": pm.POLITICA["roles"]["laboratorio"]["tabla"], "propio": True, "ajustado": False}
+    assert efectiva["matriz"]["laboratorio"]["print_server"] is True and efectiva["matriz"]["laboratorio"]["grade_system"] is None
