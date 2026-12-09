@@ -83,6 +83,14 @@ PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh --limit node-ctrl-2 -e rol=
   ```
   `sudo chmod 600` + `sudo netplan generate && sudo netplan apply`. Sin ella el server contesta por la red de gestión y las respuestas se pierden.
 
+**Servicios `8001`-`8003` y `8101`-`8105`:** los publica **Podman rootless** del usuario `ubuntu` (los contenedores Docker con los mismos nombres no publican puertos). Hasta el 9-dic no volvían tras un reinicio. Se dejó preparado sin recrear nada, en el server:
+```bash
+mkdir -p ~/.config/systemd/user && cd ~/.config/systemd/user && for c in $(podman ps --format '{{.Names}}'); do podman generate systemd --name $c --files; done
+systemctl --user daemon-reload && systemctl --user enable container-*.service
+sudo loginctl enable-linger ubuntu
+```
+Comprobado: 8 unidades `enabled` y `Linger=yes`. **No probado con un reinicio.** Si se recrean los contenedores, hay que volver a generar las unidades. Para deshacer: `systemctl --user disable container-*.service` y `sudo loginctl disable-linger ubuntu`.
+
 ## 6 bis. Panel de la red (solo lectura, por túnel)
 El panel v1 de `R2/panel` corre en el server (`panel-red`, puerto 8480; en qué direcciones escucha lo decide `escuchar`). Con ctrl-2 único los playbooks ya traen los valores por defecto (mapper `192.168.201.2:5000`, vigilante `ctrl2`, un nodo de ONOS):
 ```bash
