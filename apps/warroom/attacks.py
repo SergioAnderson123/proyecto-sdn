@@ -1,9 +1,13 @@
 """Catalogo de ataques controlados del War Room. Un solo lugar define cada perfil: la UI lo lista, ssh_manager
 construye el comando real y mock_data simula su salida. Asi nunca se desincronizan.
 
-SEGURIDAD: todos los perfiles son ACOTADOS por defecto (un numero fijo de paquetes / puertos), nunca un `--flood`
-sin limite que pueda tumbar el laboratorio. El boton STOP del War Room es el respaldo: mata el proceso en la VM
-origen. El destino se valida aparte (inventory.destino_permitido): solo IP del laboratorio.
+SEGURIDAD: todos los perfiles son ACOTADOS (un numero fijo de paquetes / puertos, o un `timeout` en segundos),
+nunca un `--flood` sin ningun limite que pueda tumbar el laboratorio. El boton STOP del War Room es el respaldo:
+mata el proceso en la VM origen. El destino se valida aparte (inventory.destino_permitido): solo IP del laboratorio.
+
+Excepcion: "icmp" usa `--flood` (maxima velocidad, para reproducir la medicion del 09/12 de R5: ~99,9% bloqueado)
+pero acotado con `timeout 30` como respaldo del boton STOP, igual que el script icmp_flood.sh usado para medirlo
+(fuera del repo, no es parte del War Room).
 """
 
 # clave -> {nombre, descripcion, patron (para pkill), construir(destino) -> comando remoto}
@@ -31,11 +35,12 @@ PERFILES = {
         "construir": lambda dst: f"sqlmap -u 'http://{dst}/?id=1' --batch --flush-session --crawl=0",
     },
     "icmp": {
-        "nombre": "ICMP Flood (controlado)",
-        "descripcion": "1000 paquetes ICMP acotados (NO --flood).",
+        "nombre": "ICMP Flood (--flood, 30 s)",
+        "descripcion": "Maxima velocidad (miles de paquetes/s), acotado por tiempo (30 s). Dispara la firma de "
+                       "inundacion ICMP perimetral (9000004); es la misma prueba con la que se midio ~99,9% bloqueado.",
         "herramienta": "hping3",
         "patron": "hping3",
-        "construir": lambda dst: f"sudo hping3 -1 -i u1000 -c 1000 {dst}",
+        "construir": lambda dst: f"sudo timeout 30 hping3 -1 -d 32 --flood {dst}",
     },
 }
 

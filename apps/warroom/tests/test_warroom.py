@@ -50,7 +50,8 @@ def test_comando_mete_el_destino_y_nunca_usa_flood_sin_limite():
     for clave in attacks.PERFILES:
         cmd = attacks.comando(clave, "10.0.0.10")
         assert "10.0.0.10" in cmd
-        assert "--flood" not in cmd                    # todos los perfiles son acotados (no tumban el lab)
+        # todos los perfiles son acotados: o no usan --flood, o lo usan con un timeout que hace de respaldo del boton STOP
+        assert "--flood" not in cmd or "timeout" in cmd
 
 
 def test_patron_sirve_para_pkill():
