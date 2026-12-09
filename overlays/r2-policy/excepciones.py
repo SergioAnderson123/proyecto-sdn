@@ -29,6 +29,12 @@ MAX_USUARIOS = 10                         # decisión 5
 MAX_DIAS_HASTA = 90                       # decisión 4: `hasta` es opcional, pero como mucho a 90 días de hoy
 ROLES_POR_DEFECTO = ["docente"]
 NO_EXCEPCIONABLES_POR_DEFECTO = ["network_management"]   # decisión 10
+SIEMPRE_NO_EXCEPCIONABLES = ["admin_panel"]   # el panel es solo del superadmin: ninguna excepción (ni el archivo) puede abrirlo
+
+
+def no_excepcionables_efectivos(politica: dict, declarados) -> list:
+    """Lo declarado más lo que nunca se abre, si esa política tiene el servicio."""
+    return list(declarados) + [s for s in SIEMPRE_NO_EXCEPCIONABLES if s in politica.get("services", {}) and s not in declarados]
 
 
 class ExcepcionesInvalidas(ValueError):
@@ -100,6 +106,7 @@ def validar(politica: dict, datos: dict, hoy: dt.date, alta: bool = False) -> di
     for s in no_exc:
         if s not in servicios:
             errores.append(f"no_excepcionables: servicio desconocido: {s}")
+    no_exc = no_excepcionables_efectivos(politica, no_exc)
 
     lista = datos.get("lista", [])
     if not isinstance(lista, list):
@@ -183,7 +190,7 @@ def flujos_excepcion(politica: dict, dpid: str, tabla: int, mac: str, servicios:
     from policy_tables import _base, _salida
     if not str(mac or "").strip():
         raise ValueError("flujos_excepcion necesita la MAC del equipo")
-    no_exc = set((politica.get("excepciones") or {}).get("no_excepcionables", NO_EXCEPCIONABLES_POR_DEFECTO))
+    no_exc = set(no_excepcionables_efectivos(politica, (politica.get("excepciones") or {}).get("no_excepcionables", NO_EXCEPCIONABLES_POR_DEFECTO)))
     flujos = []
     for nombre in sorted(set(servicios)):
         srv = politica.get("services", {}).get(nombre)

@@ -313,3 +313,12 @@ def test_la_validacion_de_flujos_admite_el_app_id_como_texto(mundo, monkeypatch)
     r = mundo["http"].get(f"/panel/flows/{DPID}", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200, r.text
     assert [f["id"] for f in r.json()["reales"]] == ["1"]
+
+
+def test_el_panel_de_administracion_nunca_se_puede_dar_por_excepcion(mundo):
+    cab = {"Authorization": f"Bearer {_token_panel(mundo)}"}
+    assert "admin_panel" in mundo["http"].get("/panel/excepciones", headers=cab).json()["no_excepcionables"]
+    r = mundo["http"].post("/panel/excepciones/profesor02", json={"servicios": ["admin_panel"], "motivo": "prueba"}, headers=cab)
+    assert r.status_code == 400 and "admin_panel" in r.json()["detail"]
+    with pytest.raises(ValueError):
+        excepciones.flujos_excepcion(pm.POLITICA, DPID, 10, MAC, ["admin_panel"])

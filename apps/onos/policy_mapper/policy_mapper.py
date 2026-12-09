@@ -1234,7 +1234,7 @@ async def panel_ver_excepciones(usuario_panel: str = Depends(_verificar_panel)):
     sec = POLITICA.get("excepciones") or {"roles": list(excepciones.ROLES_POR_DEFECTO),
                                           "no_excepcionables": list(excepciones.NO_EXCEPCIONABLES_POR_DEFECTO), "lista": []}
     return {
-        "roles": sec["roles"], "no_excepcionables": sec["no_excepcionables"],
+        "roles": sec["roles"], "no_excepcionables": excepciones.no_excepcionables_efectivos(POLITICA, sec["no_excepcionables"]),
         "lista": [{"usuario": e["usuario"], "servicios": e["servicios"], "motivo": e["motivo"],
                   "hasta": e["hasta"].isoformat() if e["hasta"] else None} for e in sec["lista"]],
         "services": sorted(POLITICA.get("services", {}).keys()),
