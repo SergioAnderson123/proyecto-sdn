@@ -516,6 +516,34 @@ de pps después: ~1.0 pps máx, sin tormenta.
 **Queda pendiente:** avisar a Dani lo de la pista falsa de tabla 60/vigilante (único punto que falta de su
 lista para este hilo).
 
+### Demo con interfaz real y reglas de switch, a pedido de Dani (8/12/2026, mismo día)
+
+Dani pidió exponer el portal "con interfaz y reglas de switch, como hice en el lab 7" (usando su panel,
+pestaña Flujos, para sacar el código). Se hizo con túneles SSH + el navegador integrado:
+
+1. **Interfaz del agente 802.1X** (`ssh -L 8081:127.0.0.1:8080 -p 5822 ubuntu@10.20.11.14`, luego
+   `http://localhost:8081`): clic en "Conectar" con `alumno01` → pantalla "Autenticado — Acceso concedido
+   como Alumno (VLAN 20)".
+2. **Portal cautivo real** (mismo túnel SSH, `-L 8443:10.0.0.60:8080 -p 5822 ubuntu@10.20.11.14`, luego
+   `https://localhost:8443`, aceptando el certificado autofirmado): la página ya reconoce el equipo
+   autenticado y ofrece "Subir de rol"; con `profesor01`/`password123` → "Conectado — Hola, profesor01 ·
+   Rol: Docente · método: Portal". Login real por navegador, no solo `curl`.
+3. **Reglas de switch vía el panel de Dani** (`ssh -L 8480:127.0.0.1:8480 -p 5823 ubuntu@10.20.11.14`, luego
+   `http://localhost:8480`): pestaña Flujos, switch `acc-2`, confirma la regla de sesión (prio 40001,
+   `eth_src=fa:16:3e:71:08:66` → VLAN 10 → tabla 10) y la de rol Docente (prio 30000, `vlan=10,
+   ip_dst=10.0.0.60/32, tcp_dst=8080` → tabla 60).
+4. **`GET /api/politica/comparar?switch=acc-2`** (el backend del botón "Comparar", llamado directo con
+   `curl` **desde el namespace `sa` de h2** — `sudo ip netns exec sa curl ...` — porque `10.0.0.50:8480` con
+   privilegios de superadmin solo se alcanza desde ahí, no desde el túnel de solo lectura/emergencia):
+   `esperados=53, instalados=66, coinciden=51, faltan=2, sobran=15`. Los 2 "faltan" y los 15 "sobran" son
+   exactamente la trampa ya conocida (§8 del procedimiento): sin `codigo_politica` configurado, el panel
+   interpreta lo esperado con el `policy_tables` del clon `topologia14` (otro formato), así que marca como
+   "sobran" reglas reales del portal cautivo bien instaladas, y "faltan" reglas de rol que si acaso aplican a
+   la VLAN de cuarentena (99), no a una sesión activa. **No es un bug nuevo ni algo que revisar.**
+
+Túneles abiertos en pestañas de terminal aparte (no bloquean el resto del trabajo); cerrados al terminar.
+h2 quedó limpio otra vez (mismo procedimiento de desconexión de arriba).
+
 ## Addendum 1 (versión v1, reemplazada — se deja solo como referencia histórica)
 
 <details>
