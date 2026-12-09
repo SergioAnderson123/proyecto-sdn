@@ -664,6 +664,18 @@ async def ubicaciones_aaa(mac: str) -> List[tuple]:
 
 
 _candados_por_usuario: dict = {}   # identidad_onos -> asyncio.Lock
+VENTANA_ALERTA_CLON_S = 600
+_alertas_clon: dict = {}   # (usuario, dpid, puerto, mac) -> cuándo se avisó por última vez
+
+
+def _alerta_clon_pendiente(usuario: str, ubicacion: dict) -> bool:
+    """True (y lo anota) si de esa ubicación no se avisó dentro de la ventana: evita repetir el evento en cada reautenticación."""
+    clave = (usuario.lower(), ubicacion["dpid"], ubicacion["port"], ubicacion["mac_onos"])
+    ahora = time.monotonic()
+    if clave in _alertas_clon and ahora - _alertas_clon[clave] < VENTANA_ALERTA_CLON_S:
+        return False
+    _alertas_clon[clave] = ahora
+    return True
 
 
 def _candado_de(identidad_onos: str) -> asyncio.Lock:
@@ -904,12 +916,23 @@ async def auth_webhook(
                         continue
                     print(f"  [ALERTA DE SEGURIDAD] {identidad_ldap} también negociando en {otro['dpid']}:{otro['port']} "
                           f"(se esperaba {x_dpid_ldap}:{x_port_ldap}); posible clonación")
+                    _alerta_clon_pendiente(identidad_ldap, otro)   # ya se avisa aquí: la segunda llamada no lo repite
                     await inyectar_blacklist_temporal(otro["dpid"], otro["port"], otro["mac_onos"], idle_timeout=600)
                     eventos.registrar("conflicto", identidad_ldap, otro["mac_onos"], otro["dpid"], otro["port"],
                                       f"Ubicación no autorizada ({otro['dpid']}:{otro['port']}); se esperaba {x_dpid_ldap}:{x_port_ldap}. Posible clonación; lista negra 600 s",
                                       x_rol_ldap)
-            # si ya_resuelto, esta llamada es una segunda confirmación de la misma negociación ganadora: nada
-            # que rechazar otra vez; _procesar_webhook la reconoce como la sesión ya activa y la confirma.
+            else:
+                # Sesión ya resuelta y la identidad sigue (o vuelve a estar) en otro puerto: puede ser la segunda llamada de la misma
+                # negociación, una entrada antigua del AAA o un certificado copiado usado después. RADIUS no dice desde dónde llama,
+                # así que no se bloquea a nadie, pero queda registrado (una vez cada `VENTANA_ALERTA_CLON_S` por ubicación).
+                for otro in candidatos:
+                    if otro is ganador or not _alerta_clon_pendiente(identidad_ldap, otro):
+                        continue
+                    print(f"  [ALERTA DE SEGURIDAD] {identidad_ldap} con sesión en {ganador['dpid']}:{ganador['port']} aparece también "
+                          f"en {otro['dpid']}:{otro['port']} ({otro['mac_onos']}); no se bloquea")
+                    eventos.registrar("conflicto", identidad_ldap, otro["mac_onos"], otro["dpid"], otro["port"],
+                                      f"Certificado usado también en {otro['dpid']}:{otro['port']} con sesión activa en {ganador['dpid']}:{ganador['port']} "
+                                      "(posible copia, o entrada antigua del controlador); sin acceso y sin lista negra", x_rol_ldap)
             datos_onos = ganador
 
         mac_fisica = datos_onos["mac_onos"]

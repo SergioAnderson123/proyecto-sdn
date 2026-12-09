@@ -132,6 +132,7 @@ def cliente(monkeypatch):
     monkeypatch.setattr(pm.policy_tables, "faltantes", sin_faltantes)
 
     pm._candados_por_usuario.clear()
+    pm._alertas_clon.clear()
     pm._cache_aaa_tabla = None
     pm._cache_aaa_hasta = 0.0
     session_store.remove_session(MAC)
@@ -183,6 +184,7 @@ def test_una_segunda_llamada_del_mismo_ganador_no_vuelve_a_bloquear_nada(monkeyp
     r2 = cli.post("/webhook", json=_cuerpo(), headers=HEADERS)
     assert r2.status_code == 200 and r2.json() == r1.json()
     assert bloqueados == []                                    # no se vuelve a bloquear el puerto legítimo
+    assert [e["tipo"] for e in eventos.listar(10)].count("conflicto") == 1   # ni se repite el aviso ya dado
 
 
 def test_una_mac_distinta_en_otro_puerto_sigue_siendo_conflicto_real(monkeypatch, cliente):
@@ -205,3 +207,18 @@ def test_otra_identidad_con_la_misma_mac_y_puerto_no_se_confirma_como_sesion_pro
     r = http.post("/webhook", json=_cuerpo("otro@example.org"), headers=HEADERS)
     assert r.status_code == 409
     assert bloqueados
+
+
+def test_certificado_usado_en_otro_puerto_con_sesion_activa_se_registra_sin_bloquear(monkeypatch, cliente):
+    """Visto en vivo (9-dic): con alumno01 conectado en h1, su certificado usado en h2 no dejaba ningún rastro."""
+    cli, bloqueados = cliente
+    otra_mac = "00:00:00:00:00:22"
+    _onos_con([_entrada(f"{DPID}/1")], monkeypatch)
+    assert cli.post("/webhook", json=_cuerpo(), headers=HEADERS).status_code == 200
+    _onos_con([_entrada(f"{DPID}/1"), _entrada(f"{DPID}/2", mac=otra_mac)], monkeypatch)
+    for _ in range(2):
+        assert cli.post("/webhook", json=_cuerpo(), headers=HEADERS).status_code == 200
+    conflictos = [e for e in eventos.listar(10) if e["tipo"] == "conflicto"]
+    assert len(conflictos) == 1 and conflictos[0]["mac"] == otra_mac and conflictos[0]["port"] == "2"
+    assert bloqueados == []
+    assert session_store.get_by_mac(MAC).port == "1" and session_store.get_by_mac(otra_mac) is None
