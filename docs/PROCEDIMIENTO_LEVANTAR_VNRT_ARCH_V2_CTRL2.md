@@ -59,12 +59,15 @@ PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh --limit node-ctrl-2 -e rol=
 
 ## 5. Hosts
 - **DHCP:** h1 `10.0.1.100/24` y h2 `10.0.2.100/24` (gateways `.254`, ruta `10.0.0.0/16`). Para renovar: `sudo networkctl reconfigure ens4`.
-- **802.1X** (agente en modo manual): lista de identidades con `PLAYBOOK=72_suplicante.yml ./lanzar.sh -e identidad=profesor01 -e controller_ip=192.168.201.2` y conexión por la API local del agente:
+- **Todos los equipos son de alumno.** El rol docente no entra por 802.1X: se obtiene en el portal con el **ascenso** desde un equipo ya autenticado como alumno. Reparto actual: **h1 = `alumno01`**, **h2 = `alumno02`** (valores por defecto del inventario de `topologia14-deploy`).
+- **802.1X** (agente en modo manual): `PLAYBOOK=72_suplicante.yml ./lanzar.sh` (h1) y `PLAYBOOK=72_suplicante.yml ./lanzar.sh -e objetivo_host=h2-alumno` (h2). El inventario ya apunta el agente a ctrl-2 (`controller_ip=192.168.201.2`); con el valor viejo (`.254`) los avisos de cierre de sesión se pierden. Conexión por la API local, **primero h2 y luego h1** si se cambió de equipo alguna identidad:
   ```bash
-  ssh ubuntu@192.168.201.21 "curl -s -X POST -H 'Content-Type: application/json' -d '{\"usuario\":\"profesor01\"}' http://127.0.0.1:8080/api/conectar"
-  ssh ubuntu@192.168.201.22 "curl -s -X POST -H 'Content-Type: application/json' -d '{\"usuario\":\"alumno01\"}' http://127.0.0.1:8080/api/conectar"
+  ssh ubuntu@192.168.201.22 "curl -s -X POST -H 'Content-Type: application/json' -d '{\"usuario\":\"alumno02\"}' http://127.0.0.1:8080/api/conectar"
+  ssh ubuntu@192.168.201.21 "curl -s -X POST -H 'Content-Type: application/json' -d '{\"usuario\":\"alumno01\"}' http://127.0.0.1:8080/api/conectar"
   ```
-  Desconectar: `POST http://127.0.0.1:8080/api/desconectar` (el mapper responde `POST /sessions/logout` 200 si las claves coinciden).
+  La respuesta `{"ok":true}` solo dice que el agente recibió la orden; la admisión se confirma en `/sessions` o `/events` y puede tardar (en una ocasión llegó en una reautenticación posterior). Desconectar: `POST http://127.0.0.1:8080/api/desconectar` (el mapper responde `POST /sessions/logout` 200 si las claves coinciden).
+- **Ubicación en LDAP** (en ctrl-2; si no coincide, el mapper rechaza y bloquea la MAC): `alumno01` = `fa:16:3e:b6:96:08`, `of:0000e6925d87354b`, puerto 1; `alumno02` = `fa:16:3e:71:08:66`, `of:0000766a0c84c741`, puerto 1. Se comprueba con `sudo bash infra/ctrl/ldap-ubicacion.sh ver <usuario>`. Antes de mover una identidad de equipo, desconectar los dos y conectar primero el equipo que la deja (la tabla AAA de ONOS recuerda el último usuario de cada puerto).
+- **Docente por el portal:** con el equipo autenticado como alumno, desde el PC `ssh -L 8443:10.0.0.60:8080 -p 5821 ubuntu@10.20.11.14` (h1; `-p 5822` para h2), abrir `https://localhost:8443` (certificado autofirmado) y ascender con `profesor01`.
 
 ## 6. Server (`192.168.201.23`)
 - IP en `ens4`: `10.0.0.10/.40/.50/.60` en `/etc/netplan/60-datos-ens4.yaml`.
@@ -101,7 +104,7 @@ Identidad de EQUIPO (no de persona) con su MAC, su certificado y su suplicante, 
 5. **Namespace en h2** (desde `~/proyecto-sdn/R1/deploy/topologia14`):
    `PLAYBOOK=110_superadmin_equipo.yml ./lanzar.sh -e sa_host=h2-alumno -e sa_mac=02:5a:d0:00:00:02 -e accion=preparar -e confirmar=true` y luego igual con `-e accion=arrancar -e confirmar=true` (la IP se pide por DHCP solo si el 802.1X termina bien; si no, para y borra el namespace). `accion=estado` es de solo lectura; `parar` y `quitar` lo deshacen y liberan la IP.
 6. **Panel** (visible solo para el superadmin, sin contraseña): `PLAYBOOK=panel_instalar.yml ./lanzar.sh -e escuchar=0.0.0.0` (el mismo de §6 bis: sirve al superadmin y conserva el túnel de lectura); sin ese `-e` solo se ve por el túnel de lectura. Comprobar desde el namespace: `sudo ip netns exec sa nc -zv -w 3 10.0.0.50 8480` (llega) y desde h1 o h2 (no llega: `timed out`).
-Esperado: `/sessions` muestra `superadmin01@example.org` con VLAN 45 y rol Superadmin; las sesiones de `alumno01` y `profesor01` no cambian.
+Esperado: `/sessions` muestra `superadmin01@example.org` con VLAN 45 y rol Superadmin; las sesiones de los alumnos no cambian.
 **Verlo en el navegador como superadmin:** el panel decide por la IP de origen, así que las peticiones tienen que salir del namespace. Copiar `files/proxy_superadmin.py` a h2 (`scp ... ubuntu@192.168.201.22:/tmp/`), arrancarlo (`sudo python3 /tmp/proxy_superadmin.py`, escucha en `127.0.0.1:8490`) y abrir desde el PC `ssh -L 8490:127.0.0.1:8490 -p 5822 ubuntu@10.20.11.14` y `http://localhost:8490`. El panel v1 es solo lectura también para el superadmin.
 **Certificado:** si `emitir_cliente_nuevo.sh` dice que ya existe uno válido y no están los archivos, se revoca la entrada (`openssl ca -revoke <serie>.pem -keyfile ca.key -cert ca.pem -config ca.cnf -passin pass:whatever`) y se emite otro; luego se actualizan `index.txt`, `serial` y el `.pem` público en el repo. Antes de `git pull` en el borde hay que descartar los cambios locales de `index.txt`.
 Marcha atrás: `110 ... -e accion=quitar`, quitar la entrada y el grupo del LDAP (`ldapdelete`) y, si hiciera falta, recrear RADIUS con la versión anterior del archivo.
@@ -111,9 +114,9 @@ Marcha atrás: `110 ... -e accion=quitar`, quitar la entrada y el grupo del LDAP
 |---|---|
 | `GET /onos/v1/links` | 14 enlaces `ACTIVE` |
 | Flujos con `NORMAL` | ninguno |
-| Alumno (h2, `alumno01`): `nc -zv -w 3 -s 10.0.2.100 10.0.0.40 8001` / `10.0.0.50 8101` | `succeeded` / `timed out` |
-| Docente (h1, `profesor01`): `10.0.0.40:8001`, `10.0.0.50:8101`, `10.0.0.50:8102` | `succeeded`, `succeeded`, `timed out` |
-| Corte de cable (`80_caida_cable.yml -e accion=caida -e sw=acc-1 -e puerto=2 -e confirmar=true $OJO -e srv_ip=10.0.0.50 -e host_vigilante=node-ctrl-2`) | ~2 s sin servicio; sin corte al volver a subir |
+| Alumno (h2, `alumno02`): `nc -zv -w 3 -s 10.0.2.100 10.0.0.40 8001` / `10.0.0.50 8101` | `succeeded` / `timed out` |
+| Docente (h1 con `alumno01`, ascendido en el portal con `profesor01`): `10.0.0.40:8001`, `10.0.0.50:8101`, `10.0.0.50:8102` | `succeeded`, `succeeded`, `timed out` |
+| Corte de cable (`80_caida_cable.yml -e accion=caida -e sw=acc-1 -e puerto=2 -e confirmar=true $OJO -e srv_ip=10.0.0.40 -e srv_puerto=8001 -e host_vigilante=node-ctrl-2`; usa un servicio permitido al alumno de h1) | ~2 s sin servicio; sin corte al volver a subir |
 | Diagnóstico `95_diagnostico_lazos.yml $OJO` | «Sin tormenta», 0 flujos con `NORMAL` |
 | Portal: 6 intentos con clave mala (con `PORTAL_TOKEN` definido, la petición debe llevar `X-Portal-Token`; sin ella responde `403`) | 5 × `401`, luego `429` |
 | `POST /sessions/ausente` sin clave | `403` |
