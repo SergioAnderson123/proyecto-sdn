@@ -20,9 +20,9 @@ _DEVICE = {"switch-borde": "of:000052ca28945241", "sw-core-1": "of:00007e3401ecd
            "sw-acc-1": "of:0000e6925d87354b", "sw-acc-2": "of:0000766a0c84c741"}
 # perfil de ataque -> (firma de Suricata, sid, severidad): el "que ataque causo" cada bloqueo.
 _FIRMAS = {"nmap": ("LOCAL Port scan SYN", 9000002, 2),
-           "syn": ("LOCAL DDoS SYN distribuido (por destino)", 9000003, 1),
-           "sqlmap": ("LOCAL inyeccion SQL (sqlmap)", 9000010, 1),
-           "icmp": ("LOCAL ICMP flood", 9000050, 2)}
+           "syn": ("LOCAL SYN flood", 9000003, 1),
+           "sqlmap": ("LOCAL Herramienta de escaneo web (User-Agent)", 9000010, 1),
+           "icmp": ("LOCAL ICMP Flood (perimetral)", 9000004, 1)}
 
 
 def _regla_mock(ip, sw, paquetes, ahora, ms=None, ctx=None):
