@@ -455,7 +455,27 @@ async function admin(metodo, ruta, cuerpo) {
   return d;
 }
 
+// Las reglas se leen de ONOS con la misma ruta de la pestaña Flujos: leer no requiere iniciar sesión.
+async function pintarReglasDeExcepcion() {
+  const d = await api("/api/switches");
+  const tb = $("t-per-reglas").tBodies[0];
+  const filas = [];
+  const fallos = [];
+  for (const sw of d.switches) {
+    try {
+      const r = await api("/api/flujos?" + new URLSearchParams({ switch: sw.nombre, prioridad: "30500", actualizar: "1" }).toString());
+      for (const x of r.flujos) filas.push([sw.nombre, x.tabla, x.prioridad, el("span", x.coincide_texto, "mono"), x.acciones_texto, x.paquetes, x.estado]);
+      if (r.error) fallos.push(sw.nombre);
+    } catch (e) { fallos.push(sw.nombre); }
+  }
+  vaciar(tb);
+  for (const f of filas) fila(tb, f);
+  if (!filas.length) fila(tb, ["Ninguna regla de excepción instalada", "", "", "", "", "", ""]);
+  $("per-reglas-info").textContent = "(" + filas.length + ", leído " + new Date().toLocaleTimeString() + (fallos.length ? "; sin lectura de " + fallos.join(", ") : "") + ")";
+}
+
 async function pintarPermisos() {
+  await pintarReglasDeExcepcion();
   const estado = await api("/api/admin/estado");
   $("f-login").hidden = !estado.puede_editar || !!perToken;
   $("per-edicion").hidden = !estado.puede_editar || !perToken;
@@ -503,6 +523,7 @@ async function accionPermisos(hacer) {
   catch (e) { $("per-error").textContent = e.message; }
 }
 
+$("f-per-reglas").addEventListener("submit", (ev) => { ev.preventDefault(); pintarReglasDeExcepcion(); });
 $("per-ver-clave").addEventListener("change", () => { $("per-login-clave").type = $("per-ver-clave").checked ? "text" : "password"; });
 $("f-login").addEventListener("submit", (ev) => {
   ev.preventDefault();
