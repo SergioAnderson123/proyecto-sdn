@@ -157,13 +157,21 @@ def pagina(titulo, cuerpo):
 </div></div></body></html>"""
 
 
+def campo_clave(margen):
+    """Campo de contraseña con la casilla «Mostrar contraseña» (sin datos del usuario: no abre ninguna vía de inyección)."""
+    return (f'<div class="{margen}"><label class="form-label">Contraseña</label><input class="form-control" type="password" name="clave" required>'
+            '<label class="form-check mt-2 mb-0"><input class="form-check-input" type="checkbox" '
+            'onchange="this.closest(\'form\').elements.clave.type = this.checked ? \'text\' : \'password\'">'
+            '<span class="form-check-label">Mostrar contraseña</span></label></div>')
+
+
 def formulario(destino, error=""):
     aviso = f'<div class="alert alert-danger" role="alert">{html.escape(error)}</div>' if error else ""
     return pagina("Acceso a la red", f"""<form class="card card-md" method="post" action="/login" autocomplete="off"><div class="card-body">
 <h2 class="card-title text-center mb-4">Inicie sesión</h2>{aviso}
 <input type="hidden" name="destino" value="{html.escape(destino)}">
 <div class="mb-3"><label class="form-label">Usuario</label><input class="form-control" name="usuario" placeholder="p. ej. guest01" autofocus required></div>
-<div class="mb-2"><label class="form-label">Contraseña</label><input class="form-control" type="password" name="clave" required></div>
+{campo_clave("mb-2")}
 <div class="form-footer"><button class="btn btn-primary w-100" type="submit">Conectarse</button></div></div></form>""")
 
 
@@ -184,7 +192,7 @@ def pagina_ascenso(sesion, destino, error=""):
 <input type="hidden" name="destino" value="{html.escape(destino)}">
 <p class="text-secondary small mb-2">¿Es usted {html.escape(roles)}? Entre con su usuario personal para subir de rol en este equipo.</p>
 <div class="mb-3"><label class="form-label">Usuario</label><input class="form-control" name="usuario" required></div>
-<div class="mb-3"><label class="form-label">Contraseña</label><input class="form-control" type="password" name="clave" required></div>
+{campo_clave("mb-3")}
 <button class="btn btn-primary w-100" type="submit">Subir de rol</button></form>
 <a class="btn btn-outline-secondary w-100 mt-2" href="{html.escape(destino)}">Continuar como {html.escape(sesion['rol'])}</a></div></div>""")
 
