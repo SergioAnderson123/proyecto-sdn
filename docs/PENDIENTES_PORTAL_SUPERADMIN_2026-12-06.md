@@ -330,7 +330,12 @@ mano del 8/12), y el chequeo final pasó de `https://10.0.0.10:8443/ -> 000` a `
 con el log del servicio confirmando `mapper http://192.168.201.2:5000`. Queda resuelto: un redeploy futuro de
 `r1-portal` (vía este playbook) ya no va a volver a los valores viejos.
 
-Sigue pendiente (punto 2 original): traer `server.py` actualizado a `tests/playground/portal_cautivo/`.
+### Punto 2 (9/12/2026): ya estaba hecho, solo faltaba confirmarlo
+
+Al revisar, `tests/playground/portal_cautivo/server.py` ya es byte-idéntico al que corre en vivo
+(`R2/portal_cautivo/server.py` de `topologia14-deploy`) — lo trajo el commit `cb86cd3`
+("porta de topologia14-deploy el server.py y los tests mas nuevos") de este mismo repo, de antes de este
+hilo. Se corrieron las 32 pruebas de `test_portal.py`: todas pasan. No había nada que actualizar ni commitear.
 
 ## Hallazgo y fix (8/12/2026, mismo día): `portal.switches` tenía un DPID de prueba, ningún switch real dejaba pasar a la cuarentena hacia el portal
 
