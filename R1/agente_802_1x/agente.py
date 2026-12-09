@@ -347,7 +347,6 @@ PAGINA = """<!doctype html>
 <title>Autenticacion de red 802.1X</title>
 <style>
 :root{--bg:#f4f6f8;--card:#fff;--tx:#1b2430;--mut:#667085;--bd:#d8dee6;--ok:#12805c;--okbg:#e3f6ee;--wa:#b25e09;--wabg:#fff1de;--er:#c0372d;--erbg:#fde8e6;--gr:#667085;--grbg:#eceff3;--ac:#2563eb}
-@media(prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#18202b;--tx:#e8edf3;--mut:#93a1b3;--bd:#2a3544;--ok:#4fd1a0;--okbg:#12362b;--wa:#f0a64a;--wabg:#3a2a12;--er:#ff8b80;--erbg:#3d1a17;--gr:#93a1b3;--grbg:#222c39;--ac:#6ea0ff}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,Segoe UI,sans-serif;display:flex;justify-content:center;padding:24px 16px}
 .w{width:100%;max-width:560px}h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 16px;font-size:13px}
 .c{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:18px;margin-bottom:14px}
