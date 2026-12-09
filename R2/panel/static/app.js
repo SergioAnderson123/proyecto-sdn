@@ -442,6 +442,7 @@ async function pintarConfig() {
 // ---------- permisos por usuario (lo único que cambia algo) ----------
 let perToken = "";   // solo en memoria: al recargar la página hay que volver a entrar
 let perQuien = "";
+let perDatos = null;   // la última respuesta de excepciones: qué tiene ya el rol y cada cuenta
 
 async function admin(metodo, ruta, cuerpo) {
   const cab = {};
@@ -496,6 +497,7 @@ async function pintarPermisos() {
   lista.appendChild(vacia);
   for (const u of cuentas) { const o = el("option", u); o.value = u; lista.appendChild(o); }
   lista.value = cuentas.includes(elegido) ? elegido : "";
+  perDatos = d;
   const caja = $("per-servicios");
   if (!caja.firstChild) for (const s of d.services) if (!d.no_excepcionables.includes(s)) {
     const m = el("label");
@@ -505,8 +507,10 @@ async function pintarPermisos() {
     c.addEventListener("change", resumirServicios);
     m.appendChild(c);
     m.appendChild(document.createTextNode(s));
+    m.appendChild(el("span", "", "nota"));
     caja.appendChild(m);
   }
+  marcarServicios();
   const tb = $("t-per").tBodies[0];
   vaciar(tb);
   for (const e of d.lista) {
@@ -518,12 +522,34 @@ async function pintarPermisos() {
   if (!d.lista.length) fila(tb, ["Sin excepciones", "", "", "", ""]);
 }
 
-function serviciosElegidos() { return Array.from(document.querySelectorAll("#per-servicios input:checked")).map((c) => c.value); }
+// Lo que la cuenta ya tiene (por su rol o por una excepción) sale marcado y no se puede volver a elegir.
+const casillas = () => Array.from(document.querySelectorAll("#per-servicios input"));
+function concedidos(usuario) {
+  const e = perDatos && perDatos.lista.find((x) => x.usuario.toLowerCase() === usuario.toLowerCase());
+  return e ? e.servicios : [];
+}
+function serviciosElegidos() { return casillas().filter((c) => c.checked && !c.dataset.fijo).map((c) => c.value); }
+
+function marcarServicios() {
+  const usuario = $("per-usuario").value;
+  const delRol = (perDatos && perDatos.ya_del_rol) || [];
+  const suyos = usuario ? concedidos(usuario) : [];
+  for (const c of casillas()) {
+    const motivo = !usuario ? "" : delRol.includes(c.value) ? "ya lo tiene su rol" : suyos.includes(c.value) ? "ya concedido" : "";
+    c.dataset.fijo = motivo ? "1" : "";
+    c.checked = !!motivo;
+    c.parentNode.querySelector(".nota").textContent = motivo ? "— " + motivo : "";
+  }
+  resumirServicios();
+}
 
 function resumirServicios() {
-  const elegidos = serviciosElegidos();
-  $("per-elegidos").textContent = elegidos.length ? elegidos.join(", ") : "Elegir…";
-  for (const c of document.querySelectorAll("#per-servicios input")) c.disabled = !c.checked && elegidos.length >= 3;   // tope del Policy Mapper
+  const usuario = $("per-usuario").value;
+  const nuevos = serviciosElegidos();
+  const libres = casillas().filter((c) => !c.dataset.fijo);
+  $("per-elegidos").textContent = !usuario ? "Elija primero un profesor" : nuevos.length ? nuevos.join(", ") : libres.length ? "Elegir…" : "Ya tiene todos";
+  const tope = usuario ? 3 - concedidos(usuario).length : 0;   // tope del Policy Mapper por cuenta
+  for (const c of casillas()) c.disabled = !usuario || !!c.dataset.fijo || (!c.checked && nuevos.length >= tope);
 }
 
 async function accionPermisos(hacer) {
@@ -532,6 +558,7 @@ async function accionPermisos(hacer) {
   catch (e) { $("per-error").textContent = e.message; }
 }
 
+$("per-usuario").addEventListener("change", marcarServicios);
 $("f-per-reglas").addEventListener("submit", (ev) => { ev.preventDefault(); pintarReglasDeExcepcion(); });
 $("per-ver-clave").addEventListener("change", () => { $("per-login-clave").type = $("per-ver-clave").checked ? "text" : "password"; });
 $("f-login").addEventListener("submit", (ev) => {
@@ -548,10 +575,14 @@ $("f-login").addEventListener("submit", (ev) => {
 $("f-per").addEventListener("submit", (ev) => {
   ev.preventDefault();
   accionPermisos(async () => {
-    const servicios = serviciosElegidos();
-    await admin("POST", "/api/admin/excepciones", { usuario: $("per-usuario").value.trim(), servicios, motivo: $("per-motivo").value, hasta: $("per-hasta").value || null });
+    const usuario = $("per-usuario").value;
+    const nuevos = serviciosElegidos();
+    if (!nuevos.length) throw new Error("Elija un servicio que la cuenta todavía no tenga");
+    // el mapper reemplaza la entrada entera: se mandan también los ya concedidos
+    const servicios = concedidos(usuario).concat(nuevos);
+    await admin("POST", "/api/admin/excepciones", { usuario, servicios, motivo: $("per-motivo").value, hasta: $("per-hasta").value || null });
     $("f-per").reset();
-    resumirServicios();
+    marcarServicios();
     $("per-desplegable").open = false;
   });
 });
