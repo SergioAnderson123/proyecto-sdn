@@ -9,6 +9,8 @@ alert icmp $HOME_NET any -> $HOME_NET any (msg:"LOCAL R4 Inundacion ICMP interna
 # R5 (perimetral): umbral alto a proposito (150 en 2s = 75 pps) para no marcar un ping de diagnostico normal (prueba controlada del
 # 09/12: 10 pps, no dispara). Si hace falta bajarlo, medir antes cuanto ICMP legitimo generan los hosts del campus.
 alert icmp $EXTERNAL_NET any -> $HOME_NET any (msg:"LOCAL ICMP Flood (perimetral)"; itype:8; detection_filter:track by_src, count 150, seconds 2; classtype:attempted-dos; sid:9000004; rev:1; priority:1;)
+# Mismo umbral y razonamiento que 9000004: prueba controlada del 09/12 (10 pps, 100 paquetes a UDP/8101) no lo dispara.
+alert udp $EXTERNAL_NET any -> $HOME_NET [80,8001:8003,8101:8105] (msg:"LOCAL UDP Flood (perimetral)"; detection_filter:track by_src, count 150, seconds 2; classtype:attempted-dos; sid:9000005; rev:1; priority:1;)
 alert tcp any any -> $HOME_NET [80,8001:8003,8101:8105] (msg:"LOCAL DDoS SYN distribuido (por destino)"; flags:S; detection_filter:track by_dst, count 150, seconds 5; classtype:attempted-dos; sid:9000030; rev:1; priority:1;)
 alert tcp any any -> $HOME_NET any (msg:"LOCAL Escaneo sigiloso FIN"; flags:F; detection_filter:track by_src, count 30, seconds 5; classtype:attempted-recon; sid:9000040; rev:1; priority:2;)
 alert tcp any any -> $HOME_NET any (msg:"LOCAL Escaneo sigiloso NULL"; flags:0; detection_filter:track by_src, count 30, seconds 5; classtype:attempted-recon; sid:9000041; rev:1; priority:2;)
