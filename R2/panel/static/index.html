@@ -18,6 +18,7 @@
     <button data-v="politicas">Políticas</button>
     <button data-v="config">Configuración</button>
     <button data-v="permisos">Permisos por usuario</button>
+    <button data-v="roles">Roles y cuentas</button>
   </nav>
   <div id="estado" class="estado">cargando…</div>
 </header>
@@ -169,6 +170,38 @@
     <p class="ayuda">Leídas de ONOS (prioridad 30500). Solo existen mientras la cuenta tiene una sesión abierta: la regla lleva la MAC del equipo desde el que entró. Tras un cambio, ONOS tarda unos segundos.</p>
     <form id="f-per-reglas" class="filtros"><button type="submit">Releer reglas</button></form>
     <table id="t-per-reglas"><thead><tr><th>Switch</th><th>Tabla</th><th>Prio.</th><th>Coincide</th><th>Acciones</th><th>Paquetes</th><th>Estado</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section id="v-roles" hidden>
+    <h2>Roles y cuentas <span id="rol-info" class="cuenta"></span></h2>
+    <p id="rol-aviso" class="ayuda"></p>
+    <p id="rol-error" class="error"></p>
+    <div id="rol-edicion" hidden>
+      <h3>Rol nuevo (o cambiar uno propio)</h3>
+      <form id="f-rolnuevo" class="filtros">
+        <label>Nombre <input id="rol-nombre" placeholder="p. ej. laboratorio" required></label>
+        <div class="campo">Servicios <details class="desplegable"><summary id="rol-elegidos">Elegir…</summary><div id="rol-servicios" class="opciones"></div></details></div>
+        <div class="campo">Cómo se entra
+          <label class="marca"><input type="checkbox" name="acceso" value="ascenso"> subiendo desde un equipo de alumno</label>
+          <label class="marca"><input type="checkbox" name="acceso" value="directo"> cuenta directa, equipo sin sesión</label>
+          <label class="marca"><input type="checkbox" name="acceso" value="certificado"> equipo con certificado</label>
+        </div>
+        <button type="submit">Guardar rol</button>
+      </form>
+      <table id="t-propios"><thead><tr><th>Rol</th><th>Tabla y VLAN</th><th>Servicios</th><th>Cómo se entra</th><th></th></tr></thead><tbody></tbody></table>
+      <h3>Cuentas del portal</h3>
+      <form id="f-cuenta" class="filtros">
+        <label>Usuario <input id="cta-usuario" autocomplete="off" required></label>
+        <label>Contraseña (8 o más) <input id="cta-clave" type="password" autocomplete="new-password" required></label>
+        <label class="marca"><input type="checkbox" id="cta-ver"> Mostrar contraseña</label>
+        <label>Rol <select id="cta-rol" required></select></label>
+        <button type="submit">Crear cuenta</button>
+      </form>
+      <table id="t-cuentas"><thead><tr><th>Cuenta creada aquí</th><th>Grupo LDAP</th><th></th></tr></thead><tbody></tbody></table>
+      <h3>Equipos con certificado</h3>
+      <p class="ayuda">Al cambiar el rol de un equipo se cierra su sesión: hay que volver a pulsar Conectar en él.</p>
+      <table id="t-equipos"><thead><tr><th>Equipo</th><th>Grupo LDAP actual</th><th>Cambiar a</th></tr></thead><tbody></tbody></table>
+    </div>
   </section>
 
 </main>

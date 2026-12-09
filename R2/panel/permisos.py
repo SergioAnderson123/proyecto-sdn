@@ -39,6 +39,37 @@ class Permisos:
     def __init__(self, mapper: str, llamar=llamar_json):
         self.mapper, self.llamar = mapper.rstrip("/"), llamar
 
+    def _roles(self, metodo: str, que: str, q: dict, cuerpo: dict, token: str):
+        """Roles propios, cuentas del portal y equipos con certificado: el mapper valida y aplica."""
+        permitido = {"roles": ("GET", "POST", "DELETE"), "cuentas": ("POST", "DELETE"), "equipos": ("POST",)}
+        if metodo not in permitido[que]:
+            return 404, {"error": "no existe"}
+        if not token:
+            return 401, {"error": "inicie sesión para hacer cambios"}
+        if metodo == "GET":
+            return self.llamar("GET", f"{self.mapper}/panel/roles", None, token)
+        clave_nombre = "nombre" if que == "roles" else "usuario"
+        nombre = (q if metodo == "DELETE" else cuerpo).get(clave_nombre)
+        if not (isinstance(nombre, str) and USUARIO_VALIDO.match(nombre)):
+            return 400, {"error": f"{clave_nombre} no válido"}
+        destino = f"{self.mapper}/panel/{que}/{urllib.parse.quote(nombre, safe='')}"
+        if metodo == "DELETE":
+            return self.llamar("DELETE", destino, None, token)
+        if que == "roles":
+            servicios, acceso = cuerpo.get("servicios"), cuerpo.get("acceso")
+            if not all(isinstance(x, list) and x and all(isinstance(v, str) for v in x) for x in (servicios, acceso)):
+                return 400, {"error": "elija servicios y forma de acceso"}
+            return self.llamar("POST", destino, {"servicios": servicios, "acceso": acceso}, token)
+        rol = cuerpo.get("rol")
+        if not (isinstance(rol, str) and USUARIO_VALIDO.match(rol)):
+            return 400, {"error": "elija el rol"}
+        if que == "equipos":
+            return self.llamar("POST", destino, {"rol": rol}, token)
+        clave = cuerpo.get("clave")
+        if not (isinstance(clave, str) and 8 <= len(clave) <= 64):
+            return 400, {"error": "la contraseña debe tener de 8 a 64 caracteres"}
+        return self.llamar("POST", f"{self.mapper}/panel/cuentas", {"usuario": nombre, "clave": clave, "rol": rol}, token)
+
     def atender(self, metodo: str, ruta: str, q: dict, cuerpo: dict, token: str):
         """(código, dict) de las rutas /api/admin/*."""
         if ruta == "/api/admin/login" and metodo == "POST":
@@ -48,6 +79,8 @@ class Permisos:
             return self.llamar("POST", f"{self.mapper}/panel/login", {"usuario": usuario, "clave": clave})
         if ruta == "/api/admin/logout" and metodo == "POST":
             return self.llamar("POST", f"{self.mapper}/panel/logout", None, token)
+        if ruta in ("/api/admin/roles", "/api/admin/cuentas", "/api/admin/equipos"):
+            return self._roles(metodo, ruta.rsplit("/", 1)[1], q, cuerpo, token)
         if ruta != "/api/admin/excepciones" or metodo not in ("GET", "POST", "DELETE"):
             return 404, {"error": "no existe"}
         if not token:

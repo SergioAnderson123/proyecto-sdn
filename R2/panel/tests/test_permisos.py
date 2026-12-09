@@ -95,3 +95,23 @@ def test_un_formulario_que_no_es_json_se_rechaza_y_el_error_del_mapper_se_muestr
     assert llamadas == []
     r = pedir(base + "/api/admin/login", "POST", JSON, b'{"usuario":"superadmin01","clave":"mala"}')
     assert r[0] == 401 and "incorrectos" in _json(r)["error"]
+
+
+def test_roles_cuentas_y_equipos_se_reenvian_con_el_token_y_nunca_desde_el_tunel(servidor):
+    base, llamadas = servidor()
+    c = {**JSON, **TOKEN}
+    assert pedir(base + "/api/admin/roles", "GET", TOKEN)[0] == 200
+    assert pedir(base + "/api/admin/roles", "POST", c, json.dumps({"nombre": "lab", "servicios": ["a"], "acceso": ["ascenso"]}).encode())[0] == 200
+    assert pedir(base + "/api/admin/cuentas", "POST", c, json.dumps({"usuario": "v1x", "clave": "12345678", "rol": "lab"}).encode())[0] == 200
+    assert pedir(base + "/api/admin/equipos", "POST", c, b'{"usuario":"alumno02","rol":"lab"}')[0] == 200
+    assert pedir(base + "/api/admin/cuentas?usuario=v1x", "DELETE", TOKEN)[0] == 200
+    assert pedir(base + "/api/admin/roles?nombre=lab", "DELETE", TOKEN)[0] == 200
+    assert [(m, u.replace(MAPPER, "")) for m, u, _, _ in llamadas] == [("GET", "/panel/roles"), ("POST", "/panel/roles/lab"), ("POST", "/panel/cuentas"),
+                                                                       ("POST", "/panel/equipos/alumno02"), ("DELETE", "/panel/cuentas/v1x"), ("DELETE", "/panel/roles/lab")]
+    assert all(t == "t0k" for *_, t in llamadas)
+    llamadas.clear()
+    assert pedir(base + "/api/admin/cuentas", "POST", c, b'{"usuario":"../x","clave":"12345678","rol":"lab"}')[0] == 400
+    assert pedir(base + "/api/admin/cuentas", "POST", c, b'{"usuario":"v1x","clave":"corta","rol":"lab"}')[0] == 400
+    assert pedir(base + "/api/admin/roles", "GET")[0] == 401 and llamadas == []
+    tunel, otras = servidor(ip="127.0.0.1")
+    assert pedir(tunel + "/api/admin/roles", "GET", TOKEN)[0] == 403 and otras == []

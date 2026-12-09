@@ -590,6 +590,93 @@ $("per-salir").addEventListener("click", () => accionPermisos(async () => {
   try { await admin("POST", "/api/admin/logout"); } finally { perToken = ""; }
 }));
 
+// ---------- roles, cuentas y equipos ----------
+function opciones(select, valores, vacio) {
+  vaciar(select);
+  const v = el("option", vacio);
+  v.value = "";
+  select.appendChild(v);
+  for (const x of valores) { const o = el("option", x); o.value = x; select.appendChild(o); }
+}
+
+function boton(texto, alPulsar) {
+  const b = el("button", texto);
+  b.type = "button";
+  b.addEventListener("click", alPulsar);
+  return b;
+}
+
+async function pintarRoles() {
+  const estado = await api("/api/admin/estado");
+  const puede = estado.puede_editar && !!perToken;
+  $("rol-edicion").hidden = !puede;
+  $("rol-info").textContent = perToken ? "(sesión de " + perQuien + ")" : "";
+  $("rol-aviso").textContent = puede ? "" : estado.puede_editar ? "Inicie sesión en la pestaña «Permisos por usuario» y vuelva aquí." : "Aquí solo se puede leer. Motivo: " + estado.motivo;
+  if (!puede) return;
+  const d = await admin("GET", "/api/admin/roles");
+  const caja = $("rol-servicios");
+  if (!caja.firstChild) for (const s of d.servicios) {
+    const m = el("label");
+    const c = document.createElement("input");
+    c.type = "checkbox";
+    c.value = s;
+    c.addEventListener("change", resumirServiciosDeRol);
+    m.appendChild(c);
+    m.appendChild(document.createTextNode(s));
+    caja.appendChild(m);
+  }
+  const tr = $("t-propios").tBodies[0];
+  vaciar(tr);
+  for (const r of d.roles) fila(tr, [r.nombre, r.tabla, r.servicios.join(", "), r.acceso.join(", "),
+    boton("Borrar", () => accionRoles(() => admin("DELETE", "/api/admin/roles?nombre=" + encodeURIComponent(r.nombre))))]);
+  if (!d.roles.length) fila(tr, ["Sin roles propios", "", "", "", ""]);
+  opciones($("cta-rol"), d.roles_cuenta, "Elegir rol…");
+  const tc = $("t-cuentas").tBodies[0];
+  vaciar(tc);
+  for (const c of d.cuentas) fila(tc, [c.usuario, c.grupos.join(", "),
+    boton("Borrar", () => accionRoles(() => admin("DELETE", "/api/admin/cuentas?usuario=" + encodeURIComponent(c.usuario))))]);
+  if (!d.cuentas.length) fila(tc, ["Ninguna", "", ""]);
+  const te = $("t-equipos").tBodies[0];
+  vaciar(te);
+  for (const q of d.equipos) {
+    const sel = document.createElement("select");
+    opciones(sel, d.roles_equipo, "Elegir…");
+    sel.addEventListener("change", () => { if (sel.value) accionRoles(() => admin("POST", "/api/admin/equipos", { usuario: q.usuario, rol: sel.value })); });
+    fila(te, [q.usuario, q.grupos.join(", "), sel]);
+  }
+}
+
+function resumirServiciosDeRol() {
+  const elegidos = Array.from(document.querySelectorAll("#rol-servicios input:checked")).map((c) => c.value);
+  $("rol-elegidos").textContent = elegidos.length ? elegidos.join(", ") : "Elegir…";
+}
+
+async function accionRoles(hacer) {
+  $("rol-error").textContent = "";
+  try { await hacer(); await pintarRoles(); }
+  catch (e) { $("rol-error").textContent = e.message; }
+}
+
+$("cta-ver").addEventListener("change", () => { $("cta-clave").type = $("cta-ver").checked ? "text" : "password"; });
+$("f-rolnuevo").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  accionRoles(async () => {
+    const servicios = Array.from(document.querySelectorAll("#rol-servicios input:checked")).map((c) => c.value);
+    const acceso = Array.from(document.querySelectorAll('#f-rolnuevo input[name="acceso"]:checked')).map((c) => c.value);
+    await admin("POST", "/api/admin/roles", { nombre: $("rol-nombre").value.trim(), servicios, acceso });
+    $("f-rolnuevo").reset();
+    resumirServiciosDeRol();
+  });
+});
+$("f-cuenta").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  accionRoles(async () => {
+    await admin("POST", "/api/admin/cuentas", { usuario: $("cta-usuario").value.trim(), clave: $("cta-clave").value, rol: $("cta-rol").value });
+    $("f-cuenta").reset();
+    $("cta-clave").type = "password";
+  });
+});
+
 // ---------- ciclo ----------
 async function refrescar() {
   try {
@@ -601,6 +688,7 @@ async function refrescar() {
     else if (vista === "config") await pintarConfig();
     else if (vista === "eventos") await pintarEventos();
     else if (vista === "permisos") await pintarPermisos();
+    else if (vista === "roles") await pintarRoles();
     $("estado").textContent = "actualizado " + new Date().toLocaleTimeString();
     if (vista === "resumen" && quien) $("estado").textContent += " · " + quien;
   } catch (e) {
@@ -628,4 +716,4 @@ $("f-cmp").addEventListener("submit", (ev) => { ev.preventDefault(); compararCon
 $("fl-ant").addEventListener("click", () => { flPagina = Math.max(0, flPagina - 1); pintarFlujos(false); });
 $("fl-sig").addEventListener("click", () => { flPagina += 1; pintarFlujos(false); });
 refrescar();
-temporizador = setInterval(() => { if (!["eventos", "flujos", "politicas", "config", "permisos"].includes(vista)) refrescar(); }, 5000);   // estas pantallas se actualizan al abrirlas o al filtrar: no se pierde lo que se lee ni se lee a ONOS en bucle
+temporizador = setInterval(() => { if (!["eventos", "flujos", "politicas", "config", "permisos", "roles"].includes(vista)) refrescar(); }, 5000);   // estas pantallas se actualizan al abrirlas o al filtrar: no se pierde lo que se lee ni se lee a ONOS en bucle
