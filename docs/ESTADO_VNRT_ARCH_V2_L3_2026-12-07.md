@@ -230,6 +230,6 @@ Todo con mediciones de pps (siempre por debajo de 4 pps por puerto) y con OK pas
 ### Pendiente (actualizado)
 1. Probar `110_superadmin_equipo.yml -e accion=parar` y `arrancar` con el arreglo de `dhclient`.
 2. Panel con edición de arch-v2: fijar una clave conocida para `superadmin01` (`ldappasswd`) y validar excepciones por cuenta en vivo.
-3. Portal cautivo (invitado y ascenso de alumno a docente): comprobar que el portal del server apunta al mapper de ctrl-2 y probarlo con navegador.
+3. ~~Portal cautivo (invitado y ascenso)~~ **hecho el 8-dic por osamita2507**: el portal apunta a ctrl-2 y `10.0.0.60:8080` (HTTPS), con login de invitado y ascenso alumno→docente probados; detalle en `docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md`. Tras ese cambio hay que volver a correr `panel_config.yml` para que la comparación del panel use la política nueva.
 4. Reinicio de ONOS (reinstalar las apps) y del server (netplan) sin probar.
-5. Portar los playbooks y el agente 802.1X al layout de arch-v2, o mantener el procedimiento documentado; R5 queda fuera.
+5. Portar los playbooks y el agente 802.1X al layout de arch-v2, o mantener el procedimiento documentado. R5 no se trató aquí: su trabajo está en `docs/R5_DESPLIEGUE.md`.

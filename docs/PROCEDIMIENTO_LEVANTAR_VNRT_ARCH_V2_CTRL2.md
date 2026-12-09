@@ -81,7 +81,7 @@ PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh --limit node-ctrl-2 -e rol=
   `sudo chmod 600` + `sudo netplan generate && sudo netplan apply`. Sin ella el server contesta por la red de gestión y las respuestas se pierden.
 
 ## 6 bis. Panel de la red (solo lectura, por túnel)
-El panel v1 de `R2/panel` corre en el server (`panel-red`, escucha en `127.0.0.1:8480`). Con ctrl-2 único los playbooks ya traen los valores por defecto (mapper `192.168.201.2:5000`, vigilante `ctrl2`, un nodo de ONOS):
+El panel v1 de `R2/panel` corre en el server (`panel-red`, puerto 8480; en qué direcciones escucha lo decide `escuchar`). Con ctrl-2 único los playbooks ya traen los valores por defecto (mapper `192.168.201.2:5000`, vigilante `ctrl2`, un nodo de ONOS):
 ```bash
 PLAYBOOK=panel_instalar.yml ./lanzar.sh -e escuchar=0.0.0.0     # 0.0.0.0: sirve al túnel de lectura (127.0.0.1) y al superadmin (10.0.0.50); solo 127.0.0.1 = solo el túnel; solo 10.0.0.50 = solo el superadmin
 git clone --branch redesign/arch-v2 --single-branch https://github.com/SergioAnderson123/proyecto-sdn.git ~/proyecto-sdn-redesign     # una vez en el borde; luego git pull
@@ -100,7 +100,7 @@ Identidad de EQUIPO (no de persona) con su MAC, su certificado y su suplicante, 
 4. **IP del equipo: por DHCP** (como h1 y h2), no fija: `campus-dhcp` se la da tras el 802.1X y ONOS y el vigilante la aprenden solos (no hay entrada en `hosts_fijos`). Con `-e sa_dhcp=false -e sa_ip=10.0.2.220/24 -e sa_gw=10.0.2.254` se usa una IP fija, y entonces sí habría que añadirla a `hosts_fijos`.
 5. **Namespace en h2** (desde `~/proyecto-sdn/R1/deploy/topologia14`):
    `PLAYBOOK=110_superadmin_equipo.yml ./lanzar.sh -e sa_host=h2-alumno -e sa_mac=02:5a:d0:00:00:02 -e accion=preparar -e confirmar=true` y luego igual con `-e accion=arrancar -e confirmar=true` (la IP se pide por DHCP solo si el 802.1X termina bien; si no, para y borra el namespace). `accion=estado` es de solo lectura; `parar` y `quitar` lo deshacen y liberan la IP.
-6. **Panel** (visible solo para el superadmin, sin contraseña): `PLAYBOOK=panel_instalar.yml ./lanzar.sh -e escuchar=10.0.0.50`; sin ese `-e` solo se ve por el túnel de lectura. Comprobar desde el namespace: `sudo ip netns exec sa nc -zv -w 3 10.0.0.50 8480` (llega) y desde h1 o h2 (no llega: `timed out`).
+6. **Panel** (visible solo para el superadmin, sin contraseña): `PLAYBOOK=panel_instalar.yml ./lanzar.sh -e escuchar=0.0.0.0` (el mismo de §6 bis: sirve al superadmin y conserva el túnel de lectura); sin ese `-e` solo se ve por el túnel de lectura. Comprobar desde el namespace: `sudo ip netns exec sa nc -zv -w 3 10.0.0.50 8480` (llega) y desde h1 o h2 (no llega: `timed out`).
 Esperado: `/sessions` muestra `superadmin01@example.org` con VLAN 45 y rol Superadmin; las sesiones de `alumno01` y `profesor01` no cambian.
 **Verlo en el navegador como superadmin:** el panel decide por la IP de origen, así que las peticiones tienen que salir del namespace. Copiar `files/proxy_superadmin.py` a h2 (`scp ... ubuntu@192.168.201.22:/tmp/`), arrancarlo (`sudo python3 /tmp/proxy_superadmin.py`, escucha en `127.0.0.1:8490`) y abrir desde el PC `ssh -L 8490:127.0.0.1:8490 -p 5822 ubuntu@10.20.11.14` y `http://localhost:8490`. El panel v1 es solo lectura también para el superadmin.
 **Certificado:** si `emitir_cliente_nuevo.sh` dice que ya existe uno válido y no están los archivos, se revoca la entrada (`openssl ca -revoke <serie>.pem -keyfile ca.key -cert ca.pem -config ca.cnf -passin pass:whatever`) y se emite otro; luego se actualizan `index.txt`, `serial` y el `.pem` público en el repo. Antes de `git pull` en el borde hay que descartar los cambios locales de `index.txt`.
@@ -115,7 +115,7 @@ Marcha atrás: `110 ... -e accion=quitar`, quitar la entrada y el grupo del LDAP
 | Docente (h1, `profesor01`): `10.0.0.40:8001`, `10.0.0.50:8101`, `10.0.0.50:8102` | `succeeded`, `succeeded`, `timed out` |
 | Corte de cable (`80_caida_cable.yml -e accion=caida -e sw=acc-1 -e puerto=2 -e confirmar=true $OJO -e srv_ip=10.0.0.50 -e host_vigilante=node-ctrl-2`) | ~2 s sin servicio; sin corte al volver a subir |
 | Diagnóstico `95_diagnostico_lazos.yml $OJO` | «Sin tormenta», 0 flujos con `NORMAL` |
-| Portal: 6 intentos con clave mala | 5 × `401`, luego `429` |
+| Portal: 6 intentos con clave mala (con `PORTAL_TOKEN` definido, la petición debe llevar `X-Portal-Token`; sin ella responde `403`) | 5 × `401`, luego `429` |
 | `POST /sessions/ausente` sin clave | `403` |
 
 Lectura de `nc`: `refused` o `succeeded` = llegó (permitido); `timed out` = la red lo descartó (denegado).
@@ -126,7 +126,7 @@ Lectura de `nc`: `refused` o `succeeded` = llegó (permitido); `timed out` = la 
 - `docker logs onos` devuelve días de log y se cuelga: usar la API de ONOS (`/onos/v1/...`) o `docker logs --tail N` solo en el mapper.
 - Dos `ssh` con contraseña en una tubería se pisan: pasar por un archivo temporal (`scp`).
 - La consola Karaf (`ssh -p 8101`) puede dar «host key changed» tras recrear ONOS (es esperable; los playbooks usan `StrictHostKeyChecking=no`).
-- Reiniciar el mapper tira las sesiones: reautenticar a los hosts después.
+- Recrear o reiniciar el mapper a mano: usar el script de §2, que conserva las sesiones; si no las recupera, reautenticar a los hosts.
 - El LDAP de ctrl-2 **sí** tiene la base `dc=example,dc=org` (7 usuarios y 4 grupos del `estructura.ldif`; comprobado el 7-dic). La nota de `d15462f` no aplica a ctrl-2.
 - **`r1-portal` (el portal cautivo del server) no se actualiza solo con recrear ctrl-2:** su unidad de systemd (`/etc/systemd/system/r1-portal.service`) tiene su propio `MAPPER_URL`/`PORTAL_IP`/`PORTAL_PUERTOS` fijos, independientes de este procedimiento. Comprobado y corregido el 8-dic (apuntaba al viejo gateway HA de 3 nodos y a `10.0.0.10:8443`); debe decir `MAPPER_URL=http://192.168.201.2:5000`, `PORTAL_IP=10.0.0.60`, `PORTAL_PUERTOS=8080,8083` (los de `overlays/r2-policy/policy.yaml` → `portal.ip`/`portal.puerto`/`desvios`). `docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md` tiene el detalle completo del hallazgo.
 - **`policy.local.yaml` puede tener su propia sección `portal:` que sobreescribe TODA la de `policy.yaml`** (no solo `trusted`/`reenvio` como se creía) — revisarlo siempre que el portal falle de forma rara, antes de sospechar de la tabla 60 o del vigilante. Comprobado el 8-dic: tenía los valores viejos (`10.0.0.10:8443`), huérfanos de antes de corregir `r1-portal.service`.
