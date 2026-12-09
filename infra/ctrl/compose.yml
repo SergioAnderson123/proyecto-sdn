@@ -67,6 +67,7 @@ services:
       - PORTAL_MAX_INTENTOS_EQUIPO=${PORTAL_MAX_INTENTOS_EQUIPO:-15}   # fallas desde un mismo EQUIPO (su MAC) que lo bloquean
       - SESSION_STATE_FILE=/var/lib/policy_mapper/sessions.json        # persistencia protegida para recuperación sin logout
       - EXCEPCIONES_PATH=/var/lib/policy_mapper/excepciones.yaml       # lo escribe el panel: /r2_policy se monta de solo lectura
+      - ROLES_PATH=/var/lib/policy_mapper/roles.yaml                   # roles creados desde el panel
       - PYTHONPATH=/app:/r2_policy            # policy_tables, portal_auth y policy.yaml viven en overlays/r2-policy
     ports:
       - "5000:5000"

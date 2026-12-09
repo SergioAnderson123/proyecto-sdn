@@ -28,6 +28,7 @@ import httpx
 import yaml
 
 import excepciones
+import roles_propios
 
 try:
     from plan_arboles import NOMBRES as _NOMBRES_SWITCHES   # dpid -> nombre corto (core-1, acc-1, borde...); opcional
@@ -71,6 +72,7 @@ def cargar_politica(ruta: Optional[str] = None) -> dict:
             _fusionar(p, yaml.safe_load(f) or {})
     for clave in ("roles", "services", "trusted", "rules"):
         p.setdefault(clave, {} if clave != "rules" else [])
+    roles_propios.aplicar(p, roles_propios.leer(roles_propios.ruta(ruta)))   # roles creados desde el panel (roles.yaml)
     # Excepciones por cuenta (excepciones.py): su propio archivo junto a policy.yaml. Si no existe, no hay excepciones y la política
     # queda igual que antes. Si existe y está mal, se rechaza ENTERA (ExcepcionesInvalidas): nunca una política a medias.
     datos = excepciones.leer(excepciones.ruta_excepciones(ruta))

@@ -22,8 +22,10 @@ from fastapi.staticfiles import StaticFiles
 import eventos
 import excepciones
 import intentos
+import ldap_admin
 import policy_tables
 import portal_auth
+import roles_propios
 from session_manager import ActiveSession, session_store
 
 app = FastAPI(title="SDN Zero Trust Policy Mapper")
@@ -62,7 +64,7 @@ def rol_de_802_1x(politica: dict, x_rol_ldap: str):
     subcadena: `superadmin` no debe casar con otro rol que lo contenga). Lo que no figura en la política se rechaza."""
     rol = (x_rol_ldap or "").strip().lower()
     info = (politica.get("roles") or {}).get(rol)
-    if not info or rol in ROLES_SOLO_PORTAL:
+    if not info or rol in ROLES_SOLO_PORTAL or info.get("sin_802_1x"):
         return None
     return int(info["tabla"]), NOMBRES_DE_ROL.get(rol) or rol.capitalize()
 
@@ -1022,6 +1024,12 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
     # -------------------------------------------------------------------------
     asignado = rol_de_802_1x(POLITICA, x_rol_ldap)
     if asignado is None:
+        # RADIUS solo nombra los grupos fijos: un equipo asignado a un rol propio está en el grupo LDAP `rol_<nombre>`
+        grupos = await asyncio.to_thread(portal_auth.grupos_de, identidad_ldap.split("@")[0])
+        propio = roles_propios.rol_de_grupos_ldap(POLITICA, grupos)
+        if propio:
+            x_rol_ldap, asignado = propio, rol_de_802_1x(POLITICA, propio)
+    if asignado is None:
         print("  [X] RECHAZO: Rol institucional sin permisos")
         eventos.registrar("rechazado", identidad_ldap, mac_fisica, dpid, port, "Rol institucional sin permisos", x_rol_ldap)
         raise HTTPException(status_code=403, detail="Rol sin acceso autorizado")
@@ -1328,6 +1336,158 @@ async def panel_borrar_excepcion(usuario_destino: str, usuario_panel: str = Depe
     await _recargar_politica_y_refrescar_sesion(usuario_destino)
     eventos.registrar("admitido", usuario_panel, detalle=f"Panel: quita la excepción de {usuario_destino}", rol="superadmin")
     return {"status": "ok", "usuario": usuario_destino}
+
+
+# ------------------------------------------------------------------ roles propios, cuentas del portal y equipos (panel)
+def _ruta_roles() -> str:
+    return roles_propios.ruta(policy_tables.POLICY_PATH)
+
+
+def _grupo_de_rol(rol: str) -> Optional[str]:
+    """Grupo LDAP donde va una cuenta o un equipo de ese rol (None si el panel no puede asignarlo)."""
+    fijos = {"docente": "profesor", "invitado": "invitado", "alumno": "alumno"}
+    if rol in fijos:
+        return fijos[rol]
+    return roles_propios.PREFIJO_GRUPO + rol if (POLITICA.get("roles", {}).get(rol) or {}).get("propio") else None
+
+
+async def _ldap(funcion, *args):
+    """Ejecuta una operación de ldap_admin fuera del lazo de eventos y traduce sus errores a HTTP."""
+    try:
+        return await asyncio.to_thread(funcion, *args)
+    except ldap_admin.ErrorLdap as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        print(f"  [PANEL LDAP ERROR] {type(e).__name__}: {e}")
+        raise HTTPException(status_code=502, detail="LDAP no respondió")
+
+
+async def _cerrar_sesiones_de(usuario: str, motivo: str) -> int:
+    """Cierra las sesiones de esa cuenta o equipo (también el ascenso montado sobre él). Sin lista negra."""
+    nombres = {usuario.lower(), f"{usuario.lower()}@example.org"}
+    cerradas = 0
+    for ses in list(session_store._sessions_by_mac.values()):
+        suya = ses.username.lower() in nombres
+        sobre_el = ses.base is not None and ses.base.username.lower() in nombres
+        if not (suya or sobre_el):
+            continue
+        if suya and ses.base is not None:
+            await _restaurar_base(ses, motivo)
+        else:
+            session_store.remove_session(ses.mac)
+            await _borrar_flujos_sesion(ses)
+            eventos.registrar("logout", ses.username, ses.mac, ses.dpid, ses.port, f"Panel: {motivo}", ses.rol)
+        cerradas += 1
+    return cerradas
+
+
+async def _rehacer_tabla(tabla: int) -> None:
+    """Borra los flujos de R2 de la tabla de un rol y reinstala los que la política pida ahora (la sincronización solo añade)."""
+    async with httpx.AsyncClient() as client:
+        try:
+            r = await client.get(f"{ONOS_BASE_URL}/flows/application/{policy_tables.APP_ID}", auth=ONOS_AUTH, timeout=5.0)
+            viejos = [f for f in (r.json().get("flows", []) if r.status_code == 200 else []) if int(f.get("tableId", -1)) == tabla]
+        except (httpx.RequestError, ValueError):
+            viejos = []
+    for f in viejos:
+        await eliminar_flujo_onos(f["deviceId"], f["id"])
+    await _sincronizar_tablas(forzar=True)
+
+
+class RolPropio(BaseModel):
+    servicios: List[str]
+    acceso: List[str]
+
+
+class CuentaNueva(BaseModel):
+    usuario: str
+    clave: str
+    rol: str
+
+
+class RolDeEquipo(BaseModel):
+    rol: str
+
+
+@app.get("/panel/roles")
+async def panel_roles(usuario_panel: str = Depends(_verificar_panel)):
+    """Roles propios, servicios que se les pueden dar, cuentas creadas por el panel y equipos con certificado."""
+    propios = roles_propios.leer(_ruta_roles())
+    datos = await _ldap(ldap_admin.listar)
+    portal = [r for r in ("docente", "invitado") if r in POLITICA["roles"]] + sorted(
+        n for n, d in propios.items() if {"ascenso", "directo"} & set(d["acceso"]))
+    return {"roles": [dict(d, nombre=n) for n, d in sorted(propios.items())],
+            "servicios": roles_propios.servicios_elegibles(POLITICA), "accesos": list(roles_propios.ACCESOS),
+            "roles_cuenta": portal, "roles_equipo": ["alumno"] + sorted(n for n, d in propios.items() if "certificado" in d["acceso"]),
+            "cuentas": datos["cuentas"], "equipos": datos["equipos"]}
+
+
+@app.post("/panel/roles/{nombre}")
+async def panel_guardar_rol(nombre: str, r: RolPropio, usuario_panel: str = Depends(_verificar_panel)):
+    """Crea o reemplaza un rol propio y rehace su tabla en los switches."""
+    global POLITICA
+    propios = roles_propios.leer(_ruta_roles())
+    try:
+        propios[nombre] = roles_propios.definir(POLITICA, propios, nombre, r.servicios, r.acceso)
+    except roles_propios.RolInvalido as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    roles_propios.guardar(_ruta_roles(), propios)
+    POLITICA = policy_tables.cargar_politica()
+    await _rehacer_tabla(propios[nombre]["tabla"])
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: rol {nombre} -> {propios[nombre]['servicios']} ({', '.join(propios[nombre]['acceso'])})", rol="superadmin")
+    return {"status": "ok", "rol": dict(propios[nombre], nombre=nombre)}
+
+
+@app.delete("/panel/roles/{nombre}")
+async def panel_borrar_rol(nombre: str, usuario_panel: str = Depends(_verificar_panel)):
+    global POLITICA
+    propios = roles_propios.leer(_ruta_roles())
+    if nombre not in propios:
+        raise HTTPException(status_code=404, detail="Ese rol no existe o no se creó desde el panel")
+    usado_por = await _ldap(ldap_admin.miembros_de, roles_propios.PREFIJO_GRUPO + nombre)
+    if usado_por:
+        raise HTTPException(status_code=409, detail="Antes borre sus cuentas y devuelva sus equipos: " + ", ".join(usado_por))
+    tabla = int(propios.pop(nombre)["tabla"])
+    for ses in list(session_store._sessions_by_mac.values()):
+        if ses.vlan == tabla:
+            await _cerrar_sesiones_de(ses.username.split("@")[0], f"se borró el rol {nombre}")
+    roles_propios.guardar(_ruta_roles(), propios)
+    POLITICA = policy_tables.cargar_politica()
+    await _rehacer_tabla(tabla)
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: borra el rol {nombre}", rol="superadmin")
+    return {"status": "ok"}
+
+
+@app.post("/panel/cuentas")
+async def panel_crear_cuenta(c: CuentaNueva, usuario_panel: str = Depends(_verificar_panel)):
+    """Cuenta del portal para docente, invitado o un rol propio con acceso por portal. La clave va a LDAP con hash y no se registra."""
+    propio = (roles_propios.leer(_ruta_roles()).get(c.rol) or {}).get("acceso", [])
+    grupo = _grupo_de_rol(c.rol) if c.rol in ("docente", "invitado") or {"ascenso", "directo"} & set(propio) else None
+    if grupo is None:
+        raise HTTPException(status_code=400, detail="Ese rol no admite cuentas del portal")
+    await _ldap(ldap_admin.crear_cuenta, c.usuario, c.clave, grupo)
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: crea la cuenta {c.usuario} ({c.rol})", rol="superadmin")
+    return {"status": "ok", "usuario": c.usuario}
+
+
+@app.delete("/panel/cuentas/{usuario}")
+async def panel_borrar_cuenta(usuario: str, usuario_panel: str = Depends(_verificar_panel)):
+    await _ldap(ldap_admin.borrar_cuenta, usuario)
+    await _cerrar_sesiones_de(usuario, "se borró la cuenta")
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: borra la cuenta {usuario}", rol="superadmin")
+    return {"status": "ok"}
+
+
+@app.post("/panel/equipos/{usuario}")
+async def panel_rol_de_equipo(usuario: str, r: RolDeEquipo, usuario_panel: str = Depends(_verificar_panel)):
+    """Asigna a un equipo con certificado un rol propio, o lo devuelve a alumno. Su sesión se cierra: debe volver a conectar."""
+    propio = (roles_propios.leer(_ruta_roles()).get(r.rol) or {}).get("acceso", [])
+    if r.rol != "alumno" and "certificado" not in propio:
+        raise HTTPException(status_code=400, detail="Ese rol no admite equipos con certificado")
+    await _ldap(ldap_admin.mover_equipo, usuario, _grupo_de_rol(r.rol))
+    cerradas = await _cerrar_sesiones_de(usuario, f"cambió al rol {r.rol}")
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: el equipo {usuario} pasa al rol {r.rol}", rol="superadmin")
+    return {"status": "ok", "usuario": usuario, "rol": r.rol, "sesiones_cerradas": cerradas}
 
 
 @app.get("/panel/devices")
