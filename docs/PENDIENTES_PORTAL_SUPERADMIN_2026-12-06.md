@@ -472,6 +472,34 @@ un volumen montado (`overlays/r2-policy`) no cuenta como cambio para docker comp
 `POLITICA` es module-level) sin error visible. Hace falta `--force-recreate` (o `docker restart
 policy_mapper`) para que el proceso relea `policy.yaml`/`policy.local.yaml` del disco.
 
+## Revisión de conflictos entre ramas antes del viernes (9/12/2026)
+
+Simulación de solo lectura (`git merge-tree --write-tree`, no toca ningún branch ni working tree) de las
+3 ramas, desde `proyecto-sdn` (checkout de `integracion/r2-r5`):
+
+- **`integracion/r2-r5` × `redesign/arch-v2`**: **limpio, sin conflictos.**
+- **`integracion/r2-r5` × `topologia14-deploy`**: **limpio, sin conflictos.**
+- **`redesign/arch-v2` × `topologia14-deploy`** (directo, sin pasar por `integracion/r2-r5`): ~230
+  "conflictos" reportados, pero casi todos son ruido esperado por la reorganización de carpetas de
+  `redesign/arch-v2` (commit `b309403`, "Purga R1/R2/R5": movió `R1/R2/R5/overlays` viejos a
+  `apps/`, `overlays/`, `infra/`, `tests/playground/`) — 199 "file location" + 14 "modify/delete" +
+  1 "directory rename split", todos del mismo archivo en rutas distintas, no de lógica.
+  Los conflictos **reales** (contenido o archivo nuevo duplicado) son solo 16:
+  - Contenido (10): `.gitignore`, `README.md`, `apps/ids/integrador/espejo.py`,
+    `apps/ids/tests/test_espejo.py`, `apps/onos/policy_mapper/policy_mapper.py`,
+    `docs/R5_DESPLIEGUE.md`, `overlays/r1-ldap/ldif/custom/estructura.ldif`,
+    `overlays/r2-policy/policy.yaml`, `overlays/r2-policy/policy_tables.py`,
+    `overlays/r2-policy/tests/test_policy_tables.py`.
+  - Archivo nuevo en ambas ramas (6): `apps/ids/integrador/exporter.py`,
+    `apps/ids/tests/test_lab7_r5.py`, `docs/ESTADO_VNRT_ARCH_V2_L3_2026-12-07.md`,
+    `docs/PROCEDIMIENTO_LEVANTAR_VNRT_ARCH_V2_CTRL2.md`, `overlays/r2-policy/excepciones.py`,
+    `overlays/r2-policy/tests/test_instalar_proactivo.py`.
+
+**Conclusión para el viernes:** conviene integrar pasando por `integracion/r2-r5` (traer cada rama hacia
+ella por separado) en vez de mezclar `redesign/arch-v2` y `topologia14-deploy` directamente — esa mezcla
+directa sí requeriría resolver a mano los 16 archivos de arriba más decidir dónde quedan los movidos de
+`R5/deploy/tests`. No se hizo ningún merge real, solo la simulación de lectura.
+
 **Fix aplicado:**
 1. Se quitó la sección `portal:` de `policy.local.yaml` en ctrl-2 (quedó con solo `trusted`/`reenvio`, que sí
    son overrides legítimos de este despliegue). Backup dejado en
