@@ -324,3 +324,11 @@ def test_el_mapper_caido_no_tumba_el_portal(portal, monkeypatch):
     monkeypatch.setattr(server, "MAPPER", "http://127.0.0.1:1")                 # nadie escucha
     codigo, pagina = pedir("/login", {"usuario": "guest01", "clave": "guest123", "destino": ""})
     assert "no responde" in pagina
+
+
+def test_los_dos_formularios_permiten_ver_la_contrasena():
+    """La casilla «Mostrar contraseña» está en el acceso directo y en el ascenso, y el campo sigue oculto por defecto."""
+    sesion = {"usuario": "u", "rol": "Alumno", "metodo": "802.1X", "ascenso_a": ["docente"]}
+    for pagina in (server.formulario("/"), server.pagina_ascenso(sesion, "/")):
+        assert pagina.count('type="password" name="clave"') == 1
+        assert "Mostrar contraseña" in pagina and "elements.clave.type" in pagina
