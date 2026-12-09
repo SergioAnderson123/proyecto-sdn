@@ -315,6 +315,23 @@ que un redeploy futuro de `r1-portal` no vuelva a los valores viejos; y traer la
 `server.py` (con la identificación por IP de capa 3) a `tests/playground/portal_cautivo/` en este repo, ya
 que hoy la copia de aquí está desactualizada respecto a la que realmente corre.
 
+### Fix llevado al playbook (9/12/2026): `portal_actualizar.yml` ya fija `Environment=` en cada corrida
+
+Se agregó un bloque nuevo y aditivo al inicio de `R1/deploy/topologia14/portal_actualizar.yml` (de
+`topologia14-deploy`, commit `6778682`) que usa `lineinfile` para fijar las tres líneas `Environment=`
+(`MAPPER_URL=http://192.168.201.2:5000`, `PORTAL_IP=10.0.0.60`, `PORTAL_PUERTOS=8080,8083`) del
+`r1-portal.service`, con `daemon_reload` solo si algo cambió. No se tocó `hosts/portal.yml` (el playbook
+pesado de provisión inicial, con sus propios defaults viejos de `controller_ip`) ni el resto del archivo —
+por el pedido de Dani (vía WhatsApp) de no reemplazar lo que ya funciona, solo comparar/actualizar.
+
+Probado en vivo en switch-borde con `PLAYBOOK=portal_actualizar.yml ./lanzar.sh -e accion=actualizar`:
+las tres tareas nuevas corrieron (`changed`, porque todavía tenían los valores de 3-nodos de antes del fix a
+mano del 8/12), y el chequeo final pasó de `https://10.0.0.10:8443/ -> 000` a `https://10.0.0.60:8080/ -> 200`,
+con el log del servicio confirmando `mapper http://192.168.201.2:5000`. Queda resuelto: un redeploy futuro de
+`r1-portal` (vía este playbook) ya no va a volver a los valores viejos.
+
+Sigue pendiente (punto 2 original): traer `server.py` actualizado a `tests/playground/portal_cautivo/`.
+
 ## Hallazgo y fix (8/12/2026, mismo día): `portal.switches` tenía un DPID de prueba, ningún switch real dejaba pasar a la cuarentena hacia el portal
 
 Al intentar la prueba end-to-end del punto 1 (invitado entra directo), `h2-alumno` en cuarentena (sin sesión
