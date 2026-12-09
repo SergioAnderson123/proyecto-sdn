@@ -6,6 +6,9 @@ alert http any any -> $HOME_NET any (msg:"LOCAL Herramienta de escaneo web (User
 alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"LOCAL Prueba C2 interno (cabecera X-R5-TEST-C2)"; http.header; content:"X-R5-TEST-C2"; classtype:trojan-activity; sid:9000011; rev:1; priority:1;)
 alert udp $HOME_NET any -> $HOME_NET any (msg:"LOCAL R4 Inundacion UDP interna"; detection_filter:track by_src, count 300, seconds 2; classtype:attempted-dos; sid:9000020; rev:1; priority:1;)
 alert icmp $HOME_NET any -> $HOME_NET any (msg:"LOCAL R4 Inundacion ICMP interna"; itype:8; detection_filter:track by_src, count 200, seconds 2; classtype:attempted-dos; sid:9000021; rev:1; priority:1;)
+# R5 (perimetral): umbral alto a proposito (150 en 2s = 75 pps) para no marcar un ping de diagnostico normal (prueba controlada del
+# 09/12: 10 pps, no dispara). Si hace falta bajarlo, medir antes cuanto ICMP legitimo generan los hosts del campus.
+alert icmp $EXTERNAL_NET any -> $HOME_NET any (msg:"LOCAL ICMP Flood (perimetral)"; itype:8; detection_filter:track by_src, count 150, seconds 2; classtype:attempted-dos; sid:9000004; rev:1; priority:1;)
 alert tcp any any -> $HOME_NET [80,8001:8003,8101:8105] (msg:"LOCAL DDoS SYN distribuido (por destino)"; flags:S; detection_filter:track by_dst, count 150, seconds 5; classtype:attempted-dos; sid:9000030; rev:1; priority:1;)
 alert tcp any any -> $HOME_NET any (msg:"LOCAL Escaneo sigiloso FIN"; flags:F; detection_filter:track by_src, count 30, seconds 5; classtype:attempted-recon; sid:9000040; rev:1; priority:2;)
 alert tcp any any -> $HOME_NET any (msg:"LOCAL Escaneo sigiloso NULL"; flags:0; detection_filter:track by_src, count 30, seconds 5; classtype:attempted-recon; sid:9000041; rev:1; priority:2;)
