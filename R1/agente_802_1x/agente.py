@@ -36,6 +36,7 @@ from pathlib import Path
 IFACE = os.environ.get("R1_IFACE", "ens4")
 DIR = Path(os.environ.get("R1_DIR", "/home/ubuntu/supp"))
 DEFECTO = os.environ.get("R1_USUARIO", "")
+SUGERIDO = os.environ.get("R1_SUGERIDO", "")   # identidad preseleccionada en la pagina; NO autentica sola (para eso, R1_USUARIO)
 MAPPER = os.environ.get("R1_MAPPER", "http://192.168.0.10:5000").rstrip("/")
 PUERTO = int(os.environ.get("R1_PUERTO", "8080"))
 TOKEN = os.environ.get("R1_TOKEN", "")
@@ -317,7 +318,7 @@ class Agente:
         rol, vlan = rol_de(activo) if activo else ("", None)
         resp = {"host": socket.gethostname(), "iface": self.iface, "mac": mac, "estado": estado, "usuario": activo,
                 "usuarios": [{"id": u, "rol": rol_de(u)[0], "vlan": rol_de(u)[1]} for u in self.usuarios()],
-                "defecto": self.defecto, "mensaje": "", "sesion": None, "log": list(self.log)[-25:]}
+                "defecto": self.defecto, "sugerido": SUGERIDO, "mensaje": "", "sesion": None, "log": list(self.log)[-25:]}
         if estado == "autenticado":
             sesion = sesion_de(mac, self.consultar_mapper("/sessions")) if mac else None
             ajena = None
@@ -390,7 +391,7 @@ function fila(k,v){return v?`<dt>${k}</dt><dd>${v}</dd>`:""}
 async function refresca(){let e;try{e=await api("/api/estado")}catch(x){$("bt").textContent="Sin conexion con el agente";return}
  $("b").className="b "+e.estado;$("bt").textContent=T[e.estado]||e.estado;$("msg").textContent=e.mensaje;
  $("sub").textContent=e.host+" - adaptador "+e.iface;
- const s=$("u");if(primera||s.options.length!==e.usuarios.length){s.innerHTML=e.usuarios.map(u=>`<option value="${u.id}">${u.id} - ${u.rol}</option>`).join("");s.value=e.usuario||e.defecto||s.value;primera=false}
+ const s=$("u");if(primera||s.options.length!==e.usuarios.length){s.innerHTML=e.usuarios.map(u=>`<option value="${u.id}">${u.id} - ${u.rol}</option>`).join("");s.value=e.usuario||e.defecto||e.sugerido||s.value;primera=false}
  const se=e.sesion||{};$("dl").innerHTML=fila("Adaptador",e.iface+" ("+e.mac+")")+fila("Identidad",e.usuario)+fila("Rol",se.rol)+fila("VLAN",se.vlan)+fila("Switch",se.dpid)+fila("Puerto",se.port)+fila("Metodo",e.estado==="autenticado"?"EAP-TLS":"");
  $("log").textContent=e.log.join("\\n");$("log").scrollTop=1e6;
  $("des").disabled=e.estado==="desconectado"}

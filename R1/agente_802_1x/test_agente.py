@@ -396,3 +396,10 @@ def test_api_rechaza_un_host_que_no_es_local(servidor):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req, timeout=5)
     assert e.value.code == 403
+
+
+def test_la_identidad_sugerida_se_preselecciona_pero_no_autentica_sola(agente, monkeypatch):
+    monkeypatch.setattr(ag, "SUGERIDO", "alumno02")
+    e = agente.estado()
+    assert e["sugerido"] == "alumno02" and e["estado"] == "desconectado" and not e["usuario"]
+    assert "e.usuario||e.defecto||e.sugerido||s.value" in ag.PAGINA
