@@ -1,5 +1,7 @@
 # Panel de administración de la red: lo implementado (estado al 24-nov-2026)
 
+> **Actualización del 9-dic-2026:** desde esa fecha el panel también **edita** (permisos por usuario, roles, cuentas y equipos con certificado), solo desde el equipo superadmin y con su clave. Lo de abajo describe la versión de solo lectura del 24-nov, que sigue siendo válida para todo lo demás. Guía nueva: [`PANEL_ROLES_PERMISOS_CUENTAS.md`](PANEL_ROLES_PERMISOS_CUENTAS.md).
+
 Este documento describe lo que **ya existe y está desplegado**. El razonamiento y las alternativas están en [`DISENO_PANEL_ADMIN.md`](DISENO_PANEL_ADMIN.md); el dimensionamiento de flujos, en [`CAPACIDAD_FLUJOS.md`](CAPACIDAD_FLUJOS.md).
 
 ## 1. Qué es
