@@ -500,6 +500,21 @@ ella por separado) en vez de mezclar `redesign/arch-v2` y `topologia14-deploy` d
 directa sí requeriría resolver a mano los 16 archivos de arriba más decidir dónde quedan los movidos de
 `R5/deploy/tests`. No se hizo ningún merge real, solo la simulación de lectura.
 
+## Fix adicional (9/12/2026): la interfaz del agente 802.1X y el panel de Dani seguían oscuros
+
+El fix de fondo claro pedido por Noha (8/12) solo tocó `portal_cautivo/server.py` (usa `data-bs-theme`).
+`R1/agente_802_1x/agente.py` (interfaz web del agente en h1/h2) y `R2/panel/static/style.css` (panel de
+Dani) usan un mecanismo CSS distinto, con un `@media(prefers-color-scheme:dark)` propio que seguía
+sobreescribiendo a oscuro si el navegador/SO estaba en modo oscuro. Se quitó ese bloque en los dos
+(commit `19e7199` de `topologia14-deploy`; el mismo fix también en la copia de
+`tests/playground/agente_802_1x/` de este repo, commit `dec6de4`).
+
+**Redesplegado en vivo (con el OK explícito de Gabriel en el chat):** `72_suplicante.yml` para h1-profesor
+y h2-alumno (recopia `agente.py` y reinicia `r1-agente` sin tocar certificados activos ni la sesión
+802.1X), y `panel_instalar.yml` para el panel en `server` (recopia `style.css` y reinicia `panel-red`,
+respondió `200` en `/api/resumen`). Verificado visualmente en el navegador contra h2 forzando el navegador
+a modo oscuro del sistema (`prefers-color-scheme: dark`): la página se mantuvo clara.
+
 **Fix aplicado:**
 1. Se quitó la sección `portal:` de `policy.local.yaml` en ctrl-2 (quedó con solo `trusted`/`reenvio`, que sí
    son overrides legítimos de este despliegue). Backup dejado en
