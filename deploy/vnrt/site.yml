@@ -1,0 +1,17 @@
+# Despliegue completo del slice VNRT en arch-v2: ONOS en un solo nodo (ctrl-2) + los 5 switches conectados. Se lanza con ./lanzar.sh
+# Sin 50_sensores.yml (adaptado de topologia14-deploy/site.yml): R5 todavia no esta desplegado en vivo aqui
+# (ver docs/ESTADO_VNRT_ARCH_V2_L3_2026-12-07.md) y ese playbook asume R5/deploy/ids, que esta en infra/ids con otra forma.
+- import_playbook: 00_comprobar.yml
+  tags: [comprobar]
+- import_playbook: 02_disco.yml
+  tags: [disco]
+- import_playbook: 05_recursos.yml
+  tags: [recursos]
+- import_playbook: 10_docker.yml
+  tags: [docker]
+- import_playbook: 20_controller.yml
+  tags: [controller]
+- import_playbook: 30_switches.yml
+  tags: [switches]
+- import_playbook: 90_estado.yml
+  tags: [estado]

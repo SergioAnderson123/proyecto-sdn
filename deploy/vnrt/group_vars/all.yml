@@ -1,0 +1,30 @@
+# Variables comunes del slice VNRT en arch-v2 (un solo controlador, sin cluster). Adaptado de topologia14-deploy
+# (R1/deploy/topologia14/group_vars/all.yml): aqui se quitan las variables de cluster ONOS+Atomix (fase 3, playbooks 40/42/45,
+# que no aplican: esta rama corre un solo ONOS) y las de los sensores IDS (R5, todavia no desplegado en vivo: ver
+# docs/ESTADO_VNRT_ARCH_V2_L3_2026-12-07.md).
+bridge: br0                      # bridge de Open vSwitch en los 5 switches
+onos_ip: 192.168.201.2           # unico ONOS (ctrl-2), red de gestion. Control por la red roja, fuera de banda
+onos_port: 6653                  # OpenFlow
+onos_user: onos
+onos_pass: rocks
+
+repo_url: https://github.com/SergioAnderson123/proyecto-sdn.git
+repo_rama: redesign/arch-v2      # rama que corre hoy en ctrl-2; actualizar si esta integracion se vuelve la rama en vivo
+repo_dir: /home/ubuntu/proyecto-sdn
+
+# Disco (los nodos de VNRT traen 5,9 GB con ~3,1 GB libres). El stack completo pide unos 3 GB.
+libre_minimo_mb: 2800            # el despliegue se detiene si hay menos libre que esto
+liberar_firmware: false          # true = purga linux-firmware (~600 MB). Es opcional: solo si falta espacio
+
+# Tamaño de cada VM segun la tabla de dimensionamiento del informe previo (Lab 6). Lo usa 05_recursos.yml.
+ram_tolerancia: 0.9              # el SO reserva ~5-8 % de la RAM: 1,9 GiB cuenta como "2 GB"
+diseno:
+  node-ctrl-2:  {vcpu: 4, vcpu_min: 2, ram_gb: 8, ram_min_gb: 4, disco_gb: 20, disco_min_gb: 15}
+  switch-borde: {vcpu: 1, vcpu_min: 1, ram_gb: 1, ram_min_gb: 1, disco_gb: 10, disco_min_gb: 8}
+  sw-core-1:    {vcpu: 2, vcpu_min: 1, ram_gb: 2, ram_min_gb: 1, disco_gb: 10, disco_min_gb: 8}
+  sw-core-2:    {vcpu: 2, vcpu_min: 1, ram_gb: 2, ram_min_gb: 1, disco_gb: 10, disco_min_gb: 8}
+  sw-acc-1:     {vcpu: 2, vcpu_min: 1, ram_gb: 2, ram_min_gb: 1, disco_gb: 10, disco_min_gb: 8}
+  sw-acc-2:     {vcpu: 2, vcpu_min: 1, ram_gb: 2, ram_min_gb: 1, disco_gb: 10, disco_min_gb: 8}
+  server:       {vcpu: 2, vcpu_min: 1, ram_gb: 2, ram_min_gb: 1, disco_gb: 10, disco_min_gb: 8}
+  h1-profesor:  {vcpu: 2, vcpu_min: 1, ram_gb: 2, ram_min_gb: 2, disco_gb: 10, disco_min_gb: 10}
+  h2-alumno:    {vcpu: 1, vcpu_min: 1, ram_gb: 1, ram_min_gb: 1, disco_gb: 10, disco_min_gb: 8}
