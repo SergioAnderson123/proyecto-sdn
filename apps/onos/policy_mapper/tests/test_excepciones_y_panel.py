@@ -65,6 +65,7 @@ def mundo(monkeypatch, tmp_path):
     monkeypatch.setattr(pm, "ubicaciones_aaa", ubicaciones)
     monkeypatch.setattr(pm.portal_auth, "autenticar_ldap", lambda u, c: GRUPOS.get(u) if c == "clave" else None)
     monkeypatch.setattr(pm.portal_auth, "ubicar_host", ubicar)
+    monkeypatch.setattr(pm.portal_auth, "usuarios_de_grupos", lambda grupos: ["profesor01", "profesor02"] if list(grupos) == ["profesor"] else [])
     monkeypatch.setattr(pm.policy_tables, "faltantes", sin_faltantes)
 
     # excepciones.yaml de prueba: nunca el del repo. EXCEPCIONES_PATH la gana a la ruta junto a policy.yaml real
@@ -322,3 +323,8 @@ def test_el_panel_de_administracion_nunca_se_puede_dar_por_excepcion(mundo):
     assert r.status_code == 400 and "admin_panel" in r.json()["detail"]
     with pytest.raises(ValueError):
         excepciones.flujos_excepcion(pm.POLITICA, DPID, 10, MAC, ["admin_panel"])
+
+
+def test_la_lista_de_cuentas_son_las_del_grupo_de_los_roles_con_excepcion(mundo):
+    cab = {"Authorization": f"Bearer {_token_panel(mundo)}"}
+    assert mundo["http"].get("/panel/excepciones", headers=cab).json()["cuentas"] == ["profesor01", "profesor02"]

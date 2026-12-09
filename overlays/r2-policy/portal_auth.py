@@ -62,6 +62,24 @@ def autenticar_ldap(usuario: str, clave: str) -> Optional[list]:
         return None
 
 
+def usuarios_de_grupos(grupos: Iterable[str]) -> list:
+    """uid de los miembros de esos grupos LDAP (cn), ordenados; lista vacía si LDAP no contesta. Solo lectura."""
+    nombres = list(grupos)
+    if not nombres:
+        return []
+    from ldap3 import Server, Connection
+    from ldap3.utils.conv import escape_filter_chars
+    filtro = "(|" + "".join(f"(cn={escape_filter_chars(g)})" for g in nombres) + ")"
+    try:
+        adm = Connection(Server(LDAP_URL, connect_timeout=3), user=LDAP_ADMIN_DN, password=LDAP_ADMIN_PASSWORD, receive_timeout=3, auto_bind=True)
+        adm.search(f"ou=groups,{LDAP_BASE}", filtro, attributes=["member"])
+        dns = [str(m) for e in adm.entries for m in e.member.values]
+        adm.unbind()
+    except Exception:                                  # LDAP caído: el panel se queda sin lista, nada más
+        return []
+    return sorted({dn.split(",", 1)[0].split("=", 1)[1] for dn in dns if dn.lower().startswith("uid=")})
+
+
 async def ubicar_host(mac: str, onos_url: str, auth: tuple) -> Optional[Tuple[str, str]]:
     """(dpid, puerto) donde ONOS ve a la MAC, o None."""
     async with httpx.AsyncClient() as client:
