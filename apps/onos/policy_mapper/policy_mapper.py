@@ -1336,7 +1336,9 @@ async def panel_flows(dpid: str, usuario_panel: str = Depends(_verificar_panel))
             todos = r.json().get("flows", []) if r.status_code == 200 else []
         except (httpx.RequestError, ValueError):
             todos = []
-    reales = [f for f in todos if (f.get("appId") or {}).get("name") == policy_tables.APP_ID]
+    # El REST de ONOS da `appId` como texto; se admite tambien la forma {"name": ...}
+    reales = [f for f in todos
+              if (f["appId"].get("name") if isinstance(f.get("appId"), dict) else f.get("appId")) == policy_tables.APP_ID]
     esperados = policy_tables.flujos_dispositivo(POLITICA, dpid)
     return {"dpid": dpid, "reales": reales, "esperados": esperados,
             "total_reales": len(reales), "total_esperados": len(esperados)}

@@ -295,3 +295,21 @@ def test_los_endpoints_de_excepciones_exigen_token_de_panel(mundo):
     assert mundo["http"].get("/panel/excepciones").status_code == 401
     assert mundo["http"].post("/panel/excepciones/profesor02", json={"servicios": ["student_records"], "motivo": "x"}).status_code == 401
     assert mundo["http"].delete("/panel/excepciones/profesor02").status_code == 401
+
+
+def test_la_validacion_de_flujos_admite_el_app_id_como_texto(mundo, monkeypatch):
+    """El REST real de ONOS devuelve appId como cadena: antes el panel respondia 500."""
+    class Respuesta:
+        status_code = 200
+
+        def json(self):
+            return {"flows": [{"id": "1", "appId": "org.campus.r2"}, {"id": "2", "appId": "org.onosproject.core"}]}
+
+    async def get_falso(self, url, auth=None, timeout=None):
+        return Respuesta()
+
+    token = _token_panel(mundo)
+    monkeypatch.setattr(pm.httpx.AsyncClient, "get", get_falso)
+    r = mundo["http"].get(f"/panel/flows/{DPID}", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200, r.text
+    assert [f["id"] for f in r.json()["reales"]] == ["1"]
