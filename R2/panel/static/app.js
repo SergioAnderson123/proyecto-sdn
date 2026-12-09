@@ -591,6 +591,10 @@ $("per-salir").addEventListener("click", () => accionPermisos(async () => {
 }));
 
 // ---------- roles, cuentas y equipos ----------
+// Nombres de los equipos del laboratorio (por la MAC registrada en LDAP) y de sus switches de acceso; lo que no figure se muestra tal cual.
+const NOMBRES_DE_EQUIPO = { "fa:16:3e:b6:96:08": "h1", "fa:16:3e:71:08:66": "h2" };
+const NOMBRES_DE_ACCESO = { "of:0000e6925d87354b": "acc-1", "of:0000766a0c84c741": "acc-2" };
+const rolDeGrupo = (g) => g.startsWith("rol_") ? g.slice(4) : g === "soporteTI" ? "soporte" : g === "profesor" ? "docente" : g;
 function opciones(select, valores, vacio) {
   vaciar(select);
   const v = el("option", vacio);
@@ -638,12 +642,17 @@ async function pintarRoles() {
   if (!d.cuentas.length) fila(tc, ["Ninguna", "", ""]);
   const te = $("t-equipos").tBodies[0];
   vaciar(te);
-  for (const q of d.equipos) {
+  const equipos = d.equipos.slice().sort((a, b) => (NOMBRES_DE_EQUIPO[a.mac] || "z").localeCompare(NOMBRES_DE_EQUIPO[b.mac] || "z"));
+  for (const q of equipos) {
+    const actuales = q.grupos.map(rolDeGrupo);
+    const destinos = d.roles_equipo.filter((r) => !actuales.includes(r));   // no se ofrece el rol que ya tiene
     const sel = document.createElement("select");
-    opciones(sel, d.roles_equipo, "Elegir…");
+    opciones(sel, destinos, destinos.length ? "Elegir…" : "no hay otro rol");
+    sel.disabled = !destinos.length;
     sel.addEventListener("change", () => { if (sel.value) accionRoles(() => admin("POST", "/api/admin/equipos", { usuario: q.usuario, rol: sel.value })); });
-    fila(te, [q.usuario, q.grupos.join(", "), sel]);
+    fila(te, [NOMBRES_DE_EQUIPO[q.mac] || "—", (NOMBRES_DE_ACCESO[q.switch] || q.switch || "—") + " puerto " + (q.puerto || "—"), q.usuario, actuales.join(", "), sel]);
   }
+  if (!equipos.length) fila(te, ["Ningún equipo con certificado en esta red", "", "", "", ""]);
 }
 
 function resumirServiciosDeRol() {
