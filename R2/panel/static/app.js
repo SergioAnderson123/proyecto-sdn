@@ -487,6 +487,15 @@ async function pintarPermisos() {
   }
   if (!perToken) return;
   const d = await admin("GET", "/api/admin/excepciones");
+  const cuentas = d.cuentas || [];
+  const lista = $("per-usuario");
+  const elegido = lista.value;
+  vaciar(lista);
+  const vacia = el("option", cuentas.length ? "Elegir profesor…" : "sin lista de profesores");
+  vacia.value = "";
+  lista.appendChild(vacia);
+  for (const u of cuentas) { const o = el("option", u); o.value = u; lista.appendChild(o); }
+  lista.value = cuentas.includes(elegido) ? elegido : "";
   const caja = $("per-servicios");
   if (!caja.firstChild) for (const s of d.services) if (!d.no_excepcionables.includes(s)) {
     const m = el("label");
