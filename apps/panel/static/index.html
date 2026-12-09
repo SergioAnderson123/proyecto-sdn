@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel de la red</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Panel de la red <span class="solo">solo lectura</span></h1>
+  <nav id="pestanas">
+    <button data-v="resumen" class="activa">Resumen</button>
+    <button data-v="sesiones">Sesiones</button>
+    <button data-v="eventos">Eventos</button>
+    <button data-v="vigilante">Vigilante</button>
+    <button data-v="flujos">Flujos</button>
+    <button data-v="politicas">Políticas</button>
+    <button data-v="config">Configuración</button>
+  </nav>
+  <div id="estado" class="estado">cargando…</div>
+</header>
+
+<section id="sinacceso" hidden>
+  <h2>Sin acceso</h2>
+  <p>Este panel es solo para el rol <strong>superadmin</strong>: se entra desde el equipo dedicado, autenticado por 802.1X. No hay contraseña ni token.</p>
+  <p class="error" id="motivo-sinacceso"></p>
+</section>
+
+<main>
+  <section id="v-resumen">
+    <div id="tarjetas" class="tarjetas"></div>
+    <h2>Avisos</h2>
+    <ul id="avisos" class="avisos"></ul>
+    <h2>Vigilante</h2>
+    <table id="t-vig"><thead><tr><th>Instancia</th><th>Rol</th><th>Estado</th><th>Último ciclo</th><th>Activo</th></tr></thead><tbody></tbody></table>
+    <h2>Lecturas que fallaron</h2>
+    <ul id="caidas"></ul>
+  </section>
+
+  <section id="v-sesiones" hidden>
+    <h2>Usuarios en sesión <span id="n-ses" class="cuenta"></span></h2>
+    <table id="t-ses"><thead><tr><th>Usuario</th><th>Rol</th><th>VLAN</th><th>MAC</th><th>Switch / puerto</th><th>Método</th><th>Vence en</th><th>Base 802.1X</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section id="v-eventos" hidden>
+    <h2>Eventos del mapper <span id="n-ev" class="cuenta"></span></h2>
+    <form id="f-ev" class="filtros">
+      <label>Tipo <select id="f-tipo"><option value="">todos</option></select></label>
+      <label>Usuario <input id="f-usuario" placeholder="contiene…"></label>
+      <label>MAC <input id="f-mac" placeholder="prefijo"></label>
+      <label>Texto <input id="f-texto" placeholder="en el detalle"></label>
+      <label>Cuántos <select id="f-limite"><option>50</option><option selected>100</option><option>300</option><option>1000</option></select></label>
+      <button type="submit">Filtrar</button>
+    </form>
+    <table id="t-ev"><thead><tr><th>Hora</th><th>Tipo</th><th>Usuario</th><th>MAC</th><th>Rol</th><th>Switch / puerto</th><th>Detalle</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section id="v-vigilante" hidden>
+    <h2>Topología y recálculos <span id="vig-info" class="cuenta"></span></h2>
+    <p class="ayuda">Cada cable es verde si algún árbol de rutas lo usa, gris discontinuo si está vivo pero de reserva, y rojo si se cayó. El doble borde marca la raíz.</p>
+    <div id="topologia" class="topologia"></div>
+    <h2>Historial del vigilante</h2>
+    <table id="t-hist"><thead><tr><th>Hora</th><th>Evento</th><th>Detalle</th><th>Flujos por switch</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section id="v-flujos" hidden>
+    <h2>Flujos de los switches <span id="fl-info" class="cuenta"></span></h2>
+    <p class="ayuda">Se leen del nodo maestro del switch, bajo demanda y con una caché de 10 s. El panel no instala ni borra ningún flujo. Con tus filtros arma el comando de <span class="mono">ovs-ofctl</span> para verlos en el switch real.</p>
+    <form id="f-fl" class="filtros">
+      <label>Switch <select id="fl-switch"></select></label>
+      <label>Tabla <input id="fl-tabla" placeholder="60 o 0,60" size="8"></label>
+      <label>Prioridad <input id="fl-prioridad" placeholder="160 o 100-200" size="11"></label>
+      <label>Quién la instaló <input id="fl-app" placeholder="campus.r2, proactivo…" size="12" list="fl-apps"><datalist id="fl-apps"></datalist></label>
+      <label>Estado <select id="fl-estado"><option value="">todos</option><option>ADDED</option><option>PENDING_ADD</option><option>PENDING_REMOVE</option><option>FAILED</option></select></label>
+      <label>Puerto de entrada <input id="fl-in_port" size="6"></label>
+      <label>MAC origen <input id="fl-eth_src" size="17"></label>
+      <label>MAC destino <input id="fl-eth_dst" size="17"></label>
+      <label>EtherType <input id="fl-eth_type" placeholder="0x0800" size="7"></label>
+      <label>VLAN <input id="fl-vlan" size="5"></label>
+      <label>IP origen (contenida en) <input id="fl-ip_src" placeholder="10.0.1.0/24" size="14"></label>
+      <label>IP destino (contenida en) <input id="fl-ip_dst" placeholder="10.0.0.10" size="14"></label>
+      <label>IP destino «cubre» <input id="fl-ip_dst_cubre" placeholder="qué reglas la contienen" size="14"></label>
+      <label>Protocolo IP <input id="fl-ip_proto" placeholder="6 / 17" size="5"></label>
+      <label>TCP destino <input id="fl-tcp_dst" size="6"></label>
+      <label>UDP destino <input id="fl-udp_dst" size="6"></label>
+      <label>Acción <select id="fl-accion"><option value="">cualquiera</option><option value="salida">salida</option><option value="goto">ir a otra tabla</option><option value="meter">medidor</option>
+        <option value="descarte">descarte</option><option value="controlador">al controlador</option><option value="modifica">modifica</option></select></label>
+      <label>Texto <input id="fl-texto" placeholder="en regla o explicación" size="14"></label>
+      <label>Ordenar <select id="fl-orden"><option value="tabla">tabla y prioridad</option><option value="prioridad">prioridad</option><option value="paquetes">paquetes</option><option value="app">app</option></select></label>
+      <label class="marca"><input type="checkbox" id="fl-con_paquetes"> solo con paquetes</label>
+      <button type="submit">Filtrar</button>
+      <button type="button" id="fl-releer">Releer de ONOS</button>
+      <button type="button" id="fl-limpiar">Limpiar</button>
+    </form>
+    <div id="fl-comandos" class="comandos"></div>
+    <table id="t-fl"><thead><tr><th>Tabla</th><th>Prio.</th><th>Instalada por</th><th>Coincide</th><th>Acciones</th><th>Paquetes</th><th>Estado</th><th>Qué es</th></tr></thead><tbody></tbody></table>
+    <p class="paginas"><button type="button" id="fl-ant">« anterior</button> <span id="fl-pag"></span> <button type="button" id="fl-sig">siguiente »</button></p>
+  </section>
+
+  <section id="v-politicas" hidden>
+    <h2>Políticas de acceso (R2) <span id="pol-info" class="cuenta"></span></h2>
+    <p class="ayuda">Lo que dicen <span class="mono">policy.yaml</span> y <span class="mono">policy.local.yaml</span>, interpretado con el mismo código del Policy Mapper. Solo lectura: cambiar la política es un cambio del repositorio y un reinicio de cada réplica.</p>
+    <p id="pol-error" class="error"></p>
+    <h3>Roles</h3>
+    <table id="t-roles"><thead><tr><th>Rol (grupo LDAP)</th><th>Matriz</th><th>Tabla y VLAN</th><th>Puede alcanzar</th><th>No puede</th></tr></thead><tbody></tbody></table>
+    <h3>Matriz de permisos rol / servicio</h3>
+    <table id="t-matriz"><thead></thead><tbody></tbody></table>
+    <h3>Servicios</h3>
+    <table id="t-servicios"><thead><tr><th>Servicio</th><th>IP</th><th>Puerto TCP</th><th>Nota</th></tr></thead><tbody></tbody></table>
+    <h3>Portal, ascenso, cuarentena y confianza</h3>
+    <ul id="pol-otros" class="notas"></ul>
+    <h3>Reglas que R2 instala en la tabla de un rol</h3>
+    <form id="f-rol" class="filtros">
+      <label>Rol <select id="rol-sel"></select></label>
+      <button type="submit">Ver reglas</button>
+      <button type="button" id="rol-ver-switches">Ver las instaladas en un switch</button>
+    </form>
+    <table id="t-rol"><thead><tr><th>Tabla</th><th>Prio.</th><th>Coincide</th><th>Acciones</th><th>Qué es</th></tr></thead><tbody></tbody></table>
+    <h3>Comparar con un switch</h3>
+    <p class="ayuda">Los flujos que la política espera en un switch frente a los que ONOS tiene instalados bajo la app de R2. Lee los flujos del maestro (con la caché de la pestaña Flujos).</p>
+    <form id="f-cmp" class="filtros">
+      <label>Switch <select id="cmp-switch"></select></label>
+      <button type="submit">Comparar</button>
+    </form>
+    <div id="cmp-resultado"></div>
+  </section>
+
+  <section id="v-config" hidden>
+    <h2>Archivos de configuración fijos <span id="cfg-info" class="cuenta"></span></h2>
+    <p class="ayuda">Copias del repositorio y de lo desplegado en cada nodo. No se actualizan solas: las recoge <span class="mono">panel_config.yml</span>. «Diverge» quiere decir que hay dos o más versiones distintas.</p>
+    <p id="cfg-error" class="error"></p>
+    <table id="t-cfg"><thead><tr><th>Archivo</th><th>Estado</th><th>Copias</th><th>Qué es</th><th></th></tr></thead><tbody></tbody></table>
+    <div id="cfg-detalle" class="caja-cmd" hidden>
+      <h3 id="cfg-titulo"></h3>
+      <label class="ayuda">Copia <select id="cfg-copia"></select></label>
+      <pre id="cfg-contenido" class="cmd"></pre>
+      <div id="cfg-diffs"></div>
+    </div>
+  </section>
+
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
