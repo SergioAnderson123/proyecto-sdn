@@ -515,6 +515,27 @@ y h2-alumno (recopia `agente.py` y reinicia `r1-agente` sin tocar certificados a
 respondió `200` en `/api/resumen`). Verificado visualmente en el navegador contra h2 forzando el navegador
 a modo oscuro del sistema (`prefers-color-scheme: dark`): la página se mantuvo clara.
 
+## Pendiente real de Sergio sin portar a `redesign/arch-v2` (9/12/2026)
+
+Al revisar los 16 conflictos de contenido/add-add entre `redesign/arch-v2` y `topologia14-deploy`
+(sección de arriba), el único que es un gap real (no solo reorganización de carpetas) es el fix de
+**deny-wins** de Sergio en `policy_tables.py` (commit `4304930`, "R1/R2: bloqueo por intentos fallidos,
+evaluar_acceso y deny-wins"):
+
+- `servicios_permitidos()` en `topologia14-deploy` (`R2/policy/policy_tables.py`): si `policy.yaml` trae
+  dos reglas contradictorias para el mismo (rol, servicio), **siempre gana la que deniega**
+  (`res.get(r["dst"], True) and bool(r["allow"])`).
+- `servicios_permitidos()` en `redesign/arch-v2` (`overlays/r2-policy/policy_tables.py`): **gana la
+  última regla del archivo** — el bug original que Sergio arregló, todavía presente aquí.
+- Confirmado que `servicios_permitidos()` se usa en el pipeline real de generación de flujos en ambas
+  ramas (`policy_tables.py` y `excepciones.py`), no es código muerto: si alguien invierte dos líneas de
+  `policy.yaml` en `redesign/arch-v2`, podría abrir un recurso sin que nadie lo note.
+- También falta `evaluar_acceso()` (PERMIT/DENY con motivo) del mismo commit, pero esa función no tiene
+  ningún caller real en ninguna rama (parece una utilidad para el Lab 7) — menor impacto.
+
+**No se portó el fix todavía** — Gabriel avisó a Sergio directamente por WhatsApp, queda en sus manos
+decidir cómo y cuándo portarlo.
+
 **Fix aplicado:**
 1. Se quitó la sección `portal:` de `policy.local.yaml` en ctrl-2 (quedó con solo `trusted`/`reenvio`, que sí
    son overrides legítimos de este despliegue). Backup dejado en
