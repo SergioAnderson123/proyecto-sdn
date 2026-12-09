@@ -318,13 +318,14 @@ def test_cuarentena_proactiva_respeta_lista_por_switch(pol, monkeypatch):
     # (_en_tabla_60 lo busca por nombre corto), y la prueba terminaria comparando dos ramas distintas de la funcion.
     monkeypatch.setitem(pt._NOMBRES_SWITCHES, S1, "acc-1")
     dpid_no_enrutado = "of:00000000000000ff"
+    dpid_acc1 = "of:0000e6925d87354b"  # DPID real del VNRT; las listas usan los nombres de plan_arboles.NOMBRES
     lista = {**pol, "reenvio": "core-1,core-2,borde,acc-1,acc-2"}
     normal = {**pol, "reenvio": "normal"}
-    assert pt.flujos_cuarentena(lista, S1) == [
-        f for f in pt.flujos_cuarentena({**lista, "reenvio": "proactivo"}, S1)
+    assert pt.flujos_cuarentena(lista, dpid_acc1) == [
+        f for f in pt.flujos_cuarentena({**lista, "reenvio": "proactivo"}, dpid_acc1)
         if f["tableId"] == 0
     ] + [
-        next(f for f in pt.flujos_cuarentena({**lista, "reenvio": "proactivo"}, S1)
+        next(f for f in pt.flujos_cuarentena({**lista, "reenvio": "proactivo"}, dpid_acc1)
              if f["tableId"] == 99 and f["priority"] == 0)
     ]
     assert pt.flujos_cuarentena(lista, dpid_no_enrutado) == pt.flujos_cuarentena(normal, dpid_no_enrutado)

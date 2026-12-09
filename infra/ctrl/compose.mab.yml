@@ -1,0 +1,38 @@
+# Overlay de habilitación individual de R2 MAB en ctrl-2.
+# Se aplica junto con compose.yml y solo se levanta el servicio r2_mab_vm.
+services:
+  r2_mab_vm:
+    build:
+      context: ../../services/r2-mab-vm
+    container_name: r2-mab-vm
+    restart: unless-stopped
+    environment:
+      R1_URL: http://policy_mapper:5000
+      ONOS_URL: http://onos:8181
+      ONOS_USER: ${ONOS_USER:-onos}
+      # server.py uses the existing lab default when ONOS_PASSWORD is not provided.
+      # For a rotated ONOS credential, inject ONOS_PASSWORD from a protected host secret.
+      VM_ACCESS_PORTS: of:0000e6925d87354b/1,of:0000766a0c84c741/1
+      VM_MAX_CHILDREN: "2"
+    volumes:
+      - r2_mab_vm_state:/state
+    networks:
+      - sdn
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+volumes:
+  r2_mab_vm_state:
+    name: r2-mab-vm-state-ctrl2
+
+networks:
+  sdn:
+    name: sdn
