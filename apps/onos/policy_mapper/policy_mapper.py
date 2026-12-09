@@ -1420,7 +1420,9 @@ async def panel_roles(usuario_panel: str = Depends(_verificar_panel)):
         datos["equipos"] = [e for e in datos["equipos"] if e["switch"] in reales]
     portal = [r for r in ("docente", "invitado") if r in POLITICA["roles"]] + sorted(
         n for n, d in propios.items() if {"ascenso", "directo"} & set(d["acceso"]))
-    return {"roles": [dict(d, nombre=n) for n, d in sorted(propios.items())],
+    base = [{"rol": r, "tabla": int(POLITICA["roles"][r]["tabla"]), "servicios": roles_propios.servicios_actuales(POLITICA, r),
+             "ajustado": bool(POLITICA["roles"][r].get("ajustado"))} for r in roles_propios.EDITABLES if r in POLITICA["roles"]]
+    return {"base": base, "roles": [dict(d, nombre=n) for n, d in sorted(propios.items())],
             "servicios": roles_propios.servicios_elegibles(POLITICA), "accesos": list(roles_propios.ACCESOS),
             "roles_cuenta": portal, "roles_equipo": ["alumno"] + sorted(n for n, d in propios.items() if "certificado" in d["acceso"]),
             "cuentas": datos["cuentas"], "equipos": datos["equipos"]}
@@ -1460,6 +1462,53 @@ async def panel_borrar_rol(nombre: str, usuario_panel: str = Depends(_verificar_
     await _rehacer_tabla(tabla)
     eventos.registrar("admitido", usuario_panel, detalle=f"Panel: borra el rol {nombre}", rol="superadmin")
     return {"status": "ok"}
+
+
+@app.post("/panel/roles-base/{rol}")
+async def panel_ajustar_rol(rol: str, r: RolPropio, usuario_panel: str = Depends(_verificar_panel)):
+    """Cambia los servicios de un rol de policy.yaml (`r.servicios` es la lista completa; `acceso` no se usa) y rehace su tabla."""
+    global POLITICA
+    try:
+        servicios = roles_propios.definir_ajuste(POLITICA, rol, r.servicios)
+    except roles_propios.RolInvalido as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    ajustes = roles_propios.leer_ajustes(_ruta_roles())
+    ajustes[rol] = {"servicios": servicios}
+    roles_propios.guardar(_ruta_roles(), ajustes=ajustes)
+    POLITICA = policy_tables.cargar_politica()
+    await _rehacer_tabla(int(POLITICA["roles"][rol]["tabla"]))
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: servicios del rol {rol} -> {servicios}", rol="superadmin")
+    return {"status": "ok", "rol": rol, "servicios": servicios}
+
+
+@app.delete("/panel/roles-base/{rol}")
+async def panel_restaurar_rol(rol: str, usuario_panel: str = Depends(_verificar_panel)):
+    """Quita el ajuste: el rol vuelve a lo que diga policy.yaml."""
+    global POLITICA
+    ajustes = roles_propios.leer_ajustes(_ruta_roles())
+    if ajustes.pop(rol, None) is None:
+        raise HTTPException(status_code=404, detail="Ese rol no tiene ajustes")
+    roles_propios.guardar(_ruta_roles(), ajustes=ajustes)
+    POLITICA = policy_tables.cargar_politica()
+    await _rehacer_tabla(int(POLITICA["roles"][rol]["tabla"]))
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: el rol {rol} vuelve a policy.yaml", rol="superadmin")
+    return {"status": "ok", "rol": rol}
+
+
+@app.get("/policy/propios")
+async def politica_propios():
+    """Lo que el panel guardó (roles propios y ajustes): lo necesita el comparador de flujos del panel. Solo lectura, sin datos de personas."""
+    return {"roles": roles_propios.leer(_ruta_roles()), "ajustes": roles_propios.leer_ajustes(_ruta_roles())}
+
+
+@app.get("/policy/efectiva")
+async def politica_efectiva():
+    """Roles y matriz de permisos tal como los aplica el mapper AHORA (policy.yaml más lo hecho desde el panel), para la pestaña Políticas."""
+    p = POLITICA
+    usados = sorted({r["dst"] for r in p["rules"]} | set(p["services"]))
+    roles = [{"rol": r, "matriz": d["matriz"], "tabla": int(d["tabla"]), "propio": bool(d.get("propio")), "ajustado": bool(d.get("ajustado"))} for r, d in p["roles"].items()]
+    matriz = {m: {s: policy_tables.servicios_permitidos(p, m).get(s) for s in usados} for m in sorted({r["matriz"] for r in roles})}
+    return {"roles": roles, "matriz": matriz}
 
 
 @app.post("/panel/cuentas")

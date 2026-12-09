@@ -72,7 +72,8 @@ def cargar_politica(ruta: Optional[str] = None) -> dict:
             _fusionar(p, yaml.safe_load(f) or {})
     for clave in ("roles", "services", "trusted", "rules"):
         p.setdefault(clave, {} if clave != "rules" else [])
-    roles_propios.aplicar(p, roles_propios.leer(roles_propios.ruta(ruta)))   # roles creados desde el panel (roles.yaml)
+    archivo_roles = roles_propios.ruta(ruta)
+    roles_propios.aplicar(p, roles_propios.leer(archivo_roles), roles_propios.leer_ajustes(archivo_roles))   # roles y ajustes hechos desde el panel (roles.yaml)
     # Excepciones por cuenta (excepciones.py): su propio archivo junto a policy.yaml. Si no existe, no hay excepciones y la política
     # queda igual que antes. Si existe y está mal, se rechaza ENTERA (ExcepcionesInvalidas): nunca una política a medias.
     datos = excepciones.leer(excepciones.ruta_excepciones(ruta))

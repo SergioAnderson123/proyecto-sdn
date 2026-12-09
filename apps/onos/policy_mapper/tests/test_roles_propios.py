@@ -166,3 +166,33 @@ def test_la_lista_de_equipos_trae_la_ubicacion_y_omite_los_de_switches_que_no_ex
         return ["of:otro"]
     monkeypatch.setattr(pm.policy_tables, "dispositivos", otro)
     assert panel["http"].get("/panel/roles", headers=panel["cab"]).json()["equipos"] == []
+
+
+def test_ajustar_los_servicios_de_un_rol_actual_y_restaurarlo(panel):
+    antes = roles_propios.servicios_actuales(pm.POLITICA, "alumno")
+    assert "print_server" not in antes
+    r = panel["http"].post("/panel/roles-base/alumno", json={"servicios": ["virtual_library", "print_server"], "acceso": []}, headers=panel["cab"])
+    assert r.status_code == 200, r.text
+    assert panel["rehechas"][-1] == pm.POLITICA["roles"]["alumno"]["tabla"]
+    assert roles_propios.servicios_actuales(pm.POLITICA, "alumno") == ["print_server", "virtual_library"]
+    datos = panel["http"].get("/panel/roles", headers=panel["cab"]).json()["base"]
+    assert next(b for b in datos if b["rol"] == "alumno") == {"rol": "alumno", "tabla": 20, "servicios": ["print_server", "virtual_library"], "ajustado": True}
+    assert policy_tables.servicios_permitidos(pm.POLITICA, "student")["print_server"] is True
+    efectiva = panel["http"].get("/policy/efectiva").json()
+    assert efectiva["matriz"]["student"]["print_server"] is True and next(x for x in efectiva["roles"] if x["rol"] == "alumno")["ajustado"] is True
+    assert panel["http"].get("/policy/propios").json()["ajustes"] == {"alumno": {"servicios": ["print_server", "virtual_library"]}}
+    assert panel["http"].delete("/panel/roles-base/alumno", headers=panel["cab"]).status_code == 200
+    assert roles_propios.servicios_actuales(pm.POLITICA, "alumno") == antes
+    assert panel["http"].delete("/panel/roles-base/alumno", headers=panel["cab"]).status_code == 404
+
+
+def test_los_ajustes_no_tocan_lo_que_no_debe(panel):
+    for rol, cuerpo in (("superadmin", ["print_server"]), ("laboratorio", ["print_server"]), ("alumno", ["admin_panel"]), ("alumno", ["network_management"]), ("alumno", ["no_existe"])):
+        r = panel["http"].post(f"/panel/roles-base/{rol}", json={"servicios": cuerpo, "acceso": []}, headers=panel["cab"])
+        assert r.status_code == 400, (rol, cuerpo)
+    # el soporte conserva network_management aunque se le ajuste el resto, y un ajuste no borra los roles propios
+    _crear_rol(panel)
+    assert panel["http"].post("/panel/roles-base/soporte", json={"servicios": ["print_server"], "acceso": []}, headers=panel["cab"]).status_code == 200
+    assert policy_tables.servicios_permitidos(pm.POLITICA, "administrator")["network_management"] is True
+    assert policy_tables.servicios_permitidos(pm.POLITICA, "laboratorio") == {"virtual_library": True, "print_server": True}
+    assert roles_propios.leer(os.environ["ROLES_PATH"]).keys() == {"laboratorio"}
