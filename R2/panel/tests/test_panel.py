@@ -326,7 +326,8 @@ def test_la_pagina_y_el_estado_son_publicos_pero_no_revelan_datos(servidor):
     assert pedir(base + "/")[0] == 200 and pedir(base + "/app.js")[0] == 200 and pedir(base + "/style.css")[0] == 200
     assert json.loads(pedir(base + "/salud")[2]) == {"ok": True, "listo": True}
     pagina = pedir(base + "/")[2].decode()
-    assert "profesor01" not in pagina and "of:" not in pagina
+    assert "p. ej. profesor01" in pagina and "of:" not in pagina                # solo el ejemplo del formulario de permisos, ningun dato de la red
+    assert "profesor01" not in pagina.replace("p. ej. profesor01", "")
 
 
 def test_las_respuestas_llevan_cabeceras_de_seguridad_y_no_se_guardan_en_cache(servidor):
@@ -376,7 +377,8 @@ def test_un_usuario_malicioso_del_portal_viaja_como_dato_en_json_no_como_html(se
 def test_la_pagina_nunca_construye_html_con_datos_ajenos():
     js = open(os.path.join(RAIZ, "static", "app.js"), encoding="utf-8").read()
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function", js)
-    assert "token" not in js.lower() and "/entrar" not in js
+    # el unico token es el del Policy Mapper para los permisos: en memoria, nunca guardado en el navegador ni en la URL
+    assert not re.search(r"localStorage|sessionStorage|document\.cookie|[?&]token=", js) and "/entrar" not in js
     html = open(os.path.join(RAIZ, "static", "index.html"), encoding="utf-8").read()
     assert "<script>" not in html and not re.search(r"\son\w+=", html) and "token" not in html.lower().replace("ni token", "")
 

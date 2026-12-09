@@ -3,7 +3,8 @@
 
 Un recolector consulta cada pocos segundos (no por navegador) y deja el resultado en una caché que leen las pantallas:
   ONOS (/devices de cada nodo y /hosts) · Policy Mapper (/sessions, /events, /health/ha) · vigilante (/salud de cada instancia).
-La bitácora de eventos se guarda además en SQLite, para conservar lo que el mapper rota. El panel NO cambia nada en la red: no hay ninguna ruta que escriba, y solo acepta GET.
+La bitácora de eventos se guarda además en SQLite, para conservar lo que el mapper rota. El panel solo lee, con UNA excepción: los permisos por usuario (permisos.py, rutas /api/admin/*),
+que exigen venir del equipo superadmin (nunca del túnel) y además iniciar sesión con la clave de LDAP; quien autoriza y aplica es el Policy Mapper.
 
 ACCESO (decisión del equipo, 23-nov): SOLO el rol de administración (`superadmin`) entra y edita, sin contraseña ni token. El panel mira de qué IP llega la conexión, busca ese equipo en ONOS (/hosts) y
 su sesión 802.1X en el mapper, y deja pasar únicamente si el rol de esa sesión es el de administración (datos.decidir_acceso). R2 además abre el puerto del panel solo a ese rol. Vía de EMERGENCIA: una
@@ -27,6 +28,7 @@ sys.path.insert(0, AQUI)
 import datos  # noqa: E402
 import flujos  # noqa: E402
 from configuracion import ConfigEstatica  # noqa: E402
+from permisos import Permisos  # noqa: E402
 
 log = logging.getLogger("panel")
 ESTATICOS = {"/": ("index.html", "text/html; charset=utf-8"), "/index.html": ("index.html", "text/html; charset=utf-8"),
@@ -205,9 +207,9 @@ def respuesta_comparar(q: Dict[str, str], est: dict, lector: "flujos.LectorFlujo
                  "comparacion": dict(c, faltan=c["faltan"][:200], sobran=c["sobran"][:200], n_faltan=len(c["faltan"]), n_sobran=len(c["sobran"]))}
 
 
-def hacer_manejador(rec: Recolector, historial: "datos.Historial", roles_admin, reloj=time.time, ip_de=None, lector=None, vm_switch=None, acceso_ssh="10.20.11.14", config=None):
+def hacer_manejador(rec: Recolector, historial: "datos.Historial", roles_admin, reloj=time.time, ip_de=None, lector=None, vm_switch=None, acceso_ssh="10.20.11.14", config=None, permisos=None):
     """`ip_de(manejador) -> str` da la IP de origen (por defecto la de la conexión TCP; las cabeceras X-Forwarded-For se IGNORAN: nadie las pone en medio y cualquiera podría falsearlas).
-    `lector` (flujos.LectorFlujos) activa las pantallas de flujos; sin él `/api/flujos` no existe."""
+    `lector` (flujos.LectorFlujos) activa las pantallas de flujos; sin él `/api/flujos` no existe. `permisos` (permisos.Permisos) activa los permisos por usuario."""
     vm_switch = vm_switch or {}
     estaticos = {}
     for ruta, (archivo, tipo) in ESTATICOS.items():
@@ -251,6 +253,11 @@ def hacer_manejador(rec: Recolector, historial: "datos.Historial", roles_admin, 
                 return self._enviar(200, cuerpo, tipo)
             if not ruta.startswith("/api/"):
                 return self._json({"error": "no existe"}, 404)
+            if ruta == "/api/admin/estado":
+                ok, motivo = self._acceso("editar")
+                return self._json({"disponible": permisos is not None, "puede_editar": ok and permisos is not None, "motivo": motivo})
+            if ruta.startswith("/api/admin/") and permisos is not None:
+                return self._admin("GET", ruta, q, {})
             ok, motivo = self._acceso("leer")
             if not ok:
                 return self._json({"error": "sin acceso", "motivo": motivo, "requiere": "rol " + "/".join(roles_admin)}, 403)
@@ -284,17 +291,50 @@ def hacer_manejador(rec: Recolector, historial: "datos.Historial", roles_admin, 
                 return self._json({"eventos": evs, "total_guardados": historial.contar(), "tipos": list(datos.TIPOS_EVENTO)})
             return self._json({"error": "no existe"}, 404)
 
-        def _solo_lectura(self):
-            try:                                                       # se consume el cuerpo (con tope) para no cortar la conexión del cliente
+        def _cuerpo(self) -> bytes:                                    # se consume el cuerpo (con tope) para no cortar la conexión del cliente
+            try:
                 largo = min(int(self.headers.get("Content-Length") or 0), 65536)
             except ValueError:
                 largo = 0
-            if largo:
-                self.rfile.read(largo)
-            self._acceso("editar")                                     # deja constancia del intento; hoy no hay ninguna acción de edición
-            self._json({"error": "solo lectura: esta versión no edita nada"}, 405)
+            return self.rfile.read(largo) if largo > 0 else b""
 
-        do_POST = do_PUT = do_DELETE = do_PATCH = _solo_lectura
+        def _admin(self, metodo: str, ruta: str, q: dict, cuerpo: dict):
+            """/api/admin/*: solo desde el equipo superadmin; el token del mapper viaja en Authorization (nunca en una cookie)."""
+            ok, motivo = self._acceso("editar")
+            if not ok:
+                return self._json({"error": "sin permiso para editar: " + motivo}, 403)
+            aut = self.headers.get("Authorization", "")
+            codigo, respuesta = permisos.atender(metodo, ruta, q, cuerpo, aut[7:] if aut.startswith("Bearer ") else "")
+            return self._json(respuesta, codigo)
+
+        def _escribir(self):
+            url = urllib.parse.urlsplit(self.path)
+            bruto = self._cuerpo()
+            if permisos is None or not url.path.startswith("/api/admin/"):
+                return self._solo_lectura()
+            cuerpo = {}
+            if bruto:
+                if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                    return self._json({"error": "se espera JSON"}, 415)
+                try:
+                    cuerpo = json.loads(bruto.decode("utf-8"))
+                except ValueError:
+                    cuerpo = None
+                if not isinstance(cuerpo, dict):
+                    return self._json({"error": "JSON no válido"}, 400)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            return self._admin(self.command, url.path, q, cuerpo)
+
+        def _solo_lectura(self):
+            self._acceso("editar")                                     # deja constancia del intento sobre algo que no se edita desde aquí
+            self._json({"error": "solo lectura: eso no se edita desde el panel"}, 405)
+
+        def _otros(self):
+            self._cuerpo()
+            self._solo_lectura()
+
+        do_POST = do_DELETE = _escribir
+        do_PUT = do_PATCH = _otros
 
     return Manejador
 
@@ -309,7 +349,7 @@ def _pares(texto: str) -> dict:
 
 
 def main(argv=None) -> int:
-    a = argparse.ArgumentParser(description="Panel de administración (solo lectura)")
+    a = argparse.ArgumentParser(description="Panel de administración (lectura, y permisos por usuario para el superadmin)")
     a.add_argument("--escuchar", default="127.0.0.1", help="IP donde escucha (por defecto solo este equipo; entonces solo se llega por túnel SSH)")
     a.add_argument("--puerto", type=int, default=8480)
     a.add_argument("--onos", required=True, metavar="ctrl1=http://IP:8181,...", help="nodos de ONOS")
@@ -338,8 +378,8 @@ def main(argv=None) -> int:
     threading.Thread(target=rec.correr, args=(arg.intervalo, parar), daemon=True).start()
     lector = flujos.LectorFlujos(cfg["onos"], leer_json, usuario=cfg["onos_usuario"], clave=cfg["onos_clave"])
     srv = ThreadingHTTPServer((arg.escuchar, arg.puerto), hacer_manejador(rec, historial, roles, lector=lector, vm_switch=_pares(arg.vm_switch), acceso_ssh=arg.acceso_ssh,
-                                                                                    config=ConfigEstatica(arg.config_estatica or None)))
-    log.info("Panel (solo lectura) en http://%s:%d; entra el rol %s y, solo para leer, el túnel local; %d nodos de ONOS, cada %.0f s",
+                                                                                    config=ConfigEstatica(arg.config_estatica or None), permisos=Permisos(cfg["mapper"])))
+    log.info("Panel en http://%s:%d; entra el rol %s y, solo para leer, el túnel local; %d nodos de ONOS, cada %.0f s",
              arg.escuchar, arg.puerto, "/".join(roles), len(cfg["onos"]), arg.intervalo)
     try:
         srv.serve_forever()

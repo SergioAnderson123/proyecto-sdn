@@ -439,6 +439,77 @@ async function pintarConfig() {
   }
 }
 
+// ---------- permisos por usuario (lo único que cambia algo) ----------
+let perToken = "";   // solo en memoria: al recargar la página hay que volver a entrar
+let perQuien = "";
+
+async function admin(metodo, ruta, cuerpo) {
+  const cab = {};
+  if (cuerpo) cab["Content-Type"] = "application/json";
+  if (perToken) cab["Authorization"] = "Bearer " + perToken;
+  const r = await fetch(ruta, { method: metodo, headers: cab, body: cuerpo ? JSON.stringify(cuerpo) : undefined, credentials: "same-origin", cache: "no-store" });
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* sin cuerpo */ }
+  if (r.status === 401 && perToken && ruta !== "/api/admin/login") { perToken = ""; await pintarPermisos(); }
+  if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+  return d;
+}
+
+async function pintarPermisos() {
+  const estado = await api("/api/admin/estado");
+  $("f-login").hidden = !estado.puede_editar || !!perToken;
+  $("per-edicion").hidden = !estado.puede_editar || !perToken;
+  $("modo").textContent = estado.puede_editar && perToken ? "edición de permisos" : "solo lectura";
+  $("per-info").textContent = perToken ? "(sesión de " + perQuien + ")" : "";
+  if (!estado.puede_editar) {
+    $("per-error").textContent = "Aquí solo se puede leer. Para cambiar permisos hay que entrar desde el equipo superadmin. Motivo: " + estado.motivo;
+    return;
+  }
+  if (!perToken) return;
+  const d = await admin("GET", "/api/admin/excepciones");
+  const sel = $("per-servicios");
+  if (!sel.options.length) for (const s of d.services) if (!d.no_excepcionables.includes(s)) { const o = el("option", s); o.value = s; sel.appendChild(o); }
+  const tb = $("t-per").tBodies[0];
+  vaciar(tb);
+  for (const e of d.lista) {
+    const b = el("button", "Quitar");
+    b.type = "button";
+    b.addEventListener("click", () => accionPermisos(() => admin("DELETE", "/api/admin/excepciones?usuario=" + encodeURIComponent(e.usuario))));
+    fila(tb, [e.usuario, e.servicios.join(", "), e.motivo, e.hasta, b]);
+  }
+  if (!d.lista.length) fila(tb, ["Sin excepciones", "", "", "", ""]);
+}
+
+async function accionPermisos(hacer) {
+  $("per-error").textContent = "";
+  try { await hacer(); await pintarPermisos(); }
+  catch (e) { $("per-error").textContent = e.message; }
+}
+
+$("per-ver-clave").addEventListener("change", () => { $("per-login-clave").type = $("per-ver-clave").checked ? "text" : "password"; });
+$("f-login").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  accionPermisos(async () => {
+    const d = await admin("POST", "/api/admin/login", { usuario: $("per-login-usuario").value.trim(), clave: $("per-login-clave").value });
+    perToken = d.token;
+    perQuien = d.usuario;
+    $("per-login-clave").value = "";
+    $("per-login-clave").type = "password";
+    $("per-ver-clave").checked = false;
+  });
+});
+$("f-per").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  accionPermisos(async () => {
+    const servicios = Array.from($("per-servicios").selectedOptions).map((o) => o.value);
+    await admin("POST", "/api/admin/excepciones", { usuario: $("per-usuario").value.trim(), servicios, motivo: $("per-motivo").value, hasta: $("per-hasta").value || null });
+    $("f-per").reset();
+  });
+});
+$("per-salir").addEventListener("click", () => accionPermisos(async () => {
+  try { await admin("POST", "/api/admin/logout"); } finally { perToken = ""; }
+}));
+
 // ---------- ciclo ----------
 async function refrescar() {
   try {
@@ -449,6 +520,7 @@ async function refrescar() {
     else if (vista === "politicas") await pintarPoliticas();
     else if (vista === "config") await pintarConfig();
     else if (vista === "eventos") await pintarEventos();
+    else if (vista === "permisos") await pintarPermisos();
     $("estado").textContent = "actualizado " + new Date().toLocaleTimeString();
     if (vista === "resumen" && quien) $("estado").textContent += " · " + quien;
   } catch (e) {
@@ -476,4 +548,4 @@ $("f-cmp").addEventListener("submit", (ev) => { ev.preventDefault(); compararCon
 $("fl-ant").addEventListener("click", () => { flPagina = Math.max(0, flPagina - 1); pintarFlujos(false); });
 $("fl-sig").addEventListener("click", () => { flPagina += 1; pintarFlujos(false); });
 refrescar();
-temporizador = setInterval(() => { if (!["eventos", "flujos", "politicas", "config"].includes(vista)) refrescar(); }, 5000);   // estas pantallas se actualizan al abrirlas o al filtrar: no se pierde lo que se lee ni se lee a ONOS en bucle
+temporizador = setInterval(() => { if (!["eventos", "flujos", "politicas", "config", "permisos"].includes(vista)) refrescar(); }, 5000);   // estas pantallas se actualizan al abrirlas o al filtrar: no se pierde lo que se lee ni se lee a ONOS en bucle

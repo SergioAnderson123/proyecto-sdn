@@ -8,7 +8,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel de la red <span class="solo">solo lectura</span></h1>
+  <h1>Panel de la red <span class="solo" id="modo">solo lectura</span></h1>
   <nav id="pestanas">
     <button data-v="resumen" class="activa">Resumen</button>
     <button data-v="sesiones">Sesiones</button>
@@ -17,6 +17,7 @@
     <button data-v="flujos">Flujos</button>
     <button data-v="politicas">Políticas</button>
     <button data-v="config">Configuración</button>
+    <button data-v="permisos">Permisos por usuario</button>
   </nav>
   <div id="estado" class="estado">cargando…</div>
 </header>
@@ -136,6 +137,31 @@
       <label class="ayuda">Copia <select id="cfg-copia"></select></label>
       <pre id="cfg-contenido" class="cmd"></pre>
       <div id="cfg-diffs"></div>
+    </div>
+  </section>
+
+  <section id="v-permisos" hidden>
+    <h2>Permisos por usuario <span id="per-info" class="cuenta"></span></h2>
+    <p class="ayuda">Abre a una cuenta de docente (nunca a la identidad de un equipo) hasta 3 servicios que su rol no tiene. Lo aplica el Policy Mapper, también a una sesión ya abierta.</p>
+    <p id="per-error" class="error"></p>
+    <form id="f-login" class="filtros" hidden>
+      <label>Usuario <input id="per-login-usuario" placeholder="superadmin01" autocomplete="username"></label>
+      <label>Contraseña <input id="per-login-clave" type="password" autocomplete="current-password"></label>
+      <label class="marca"><input type="checkbox" id="per-ver-clave"> Mostrar contraseña</label>
+      <button type="submit">Entrar</button>
+    </form>
+    <div id="per-edicion" hidden>
+      <h3>Nueva excepción</h3>
+      <form id="f-per" class="filtros">
+        <label>Usuario (LDAP) <input id="per-usuario" placeholder="p. ej. profesor01" required></label>
+        <label>Servicios (hasta 3) <select id="per-servicios" multiple size="8" required></select></label>
+        <label>Motivo <input id="per-motivo" placeholder="p. ej. Coordinación de matrícula" size="36" required></label>
+        <label>Vence (opcional) <input id="per-hasta" type="date"></label>
+        <button type="submit">Guardar</button>
+        <button type="button" id="per-salir">Cerrar sesión</button>
+      </form>
+      <h3>Excepciones vigentes</h3>
+      <table id="t-per"><thead><tr><th>Usuario</th><th>Servicios</th><th>Motivo</th><th>Vence</th><th></th></tr></thead><tbody></tbody></table>
     </div>
   </section>
 

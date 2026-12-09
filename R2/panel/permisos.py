@@ -1,0 +1,70 @@
+"""permisos.py: la única parte del panel que CAMBIA algo: los permisos por usuario (excepciones) del Policy Mapper.
+
+El panel no decide ni guarda nada: pasa al mapper el usuario y la clave del login (`/panel/login`), le devuelve al navegador el token que el mapper da y reenvía con ese token
+las altas y bajas (`/panel/excepciones`). Quien autoriza es el mapper (grupo LDAP superadmin) y, además, `panel.py` solo atiende estas rutas a la conexión que viene del equipo
+superadmin (`datos.decidir_acceso(..., "editar")`): el túnel local sigue siendo de solo lectura. La clave no se guarda ni se escribe en la bitácora."""
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+USUARIO_VALIDO = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}$")
+FECHA_VALIDA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def llamar_json(metodo: str, url: str, cuerpo=None, token: str = "", timeout: float = 8.0):
+    """(código HTTP, dict). Un mapper que no contesta es 502; nunca lanza."""
+    cab = {"Accept": "application/json"}
+    datos = None
+    if cuerpo is not None:
+        datos = json.dumps(cuerpo).encode("utf-8")
+        cab["Content-Type"] = "application/json"
+    if token:
+        cab["Authorization"] = "Bearer " + token
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=datos, method=metodo, headers=cab), timeout=timeout) as r:
+            return r.status, json.loads(r.read(1_000_000).decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            detalle = json.loads(e.read(100_000).decode("utf-8")).get("detail")
+        except (OSError, ValueError, AttributeError):
+            detalle = None
+        return e.code, {"error": detalle if isinstance(detalle, str) else f"el Policy Mapper respondió HTTP {e.code}"}
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return 502, {"error": f"no se pudo hablar con el Policy Mapper ({type(e).__name__})"}
+
+
+class Permisos:
+    def __init__(self, mapper: str, llamar=llamar_json):
+        self.mapper, self.llamar = mapper.rstrip("/"), llamar
+
+    def atender(self, metodo: str, ruta: str, q: dict, cuerpo: dict, token: str):
+        """(código, dict) de las rutas /api/admin/*."""
+        if ruta == "/api/admin/login" and metodo == "POST":
+            usuario, clave = cuerpo.get("usuario"), cuerpo.get("clave")
+            if not (isinstance(usuario, str) and USUARIO_VALIDO.match(usuario) and isinstance(clave, str) and 0 < len(clave) <= 256):
+                return 400, {"error": "escriba usuario y contraseña"}
+            return self.llamar("POST", f"{self.mapper}/panel/login", {"usuario": usuario, "clave": clave})
+        if ruta == "/api/admin/logout" and metodo == "POST":
+            return self.llamar("POST", f"{self.mapper}/panel/logout", None, token)
+        if ruta != "/api/admin/excepciones" or metodo not in ("GET", "POST", "DELETE"):
+            return 404, {"error": "no existe"}
+        if not token:
+            return 401, {"error": "inicie sesión para cambiar permisos"}
+        if metodo == "GET":
+            return self.llamar("GET", f"{self.mapper}/panel/excepciones", None, token)
+        usuario = (cuerpo if metodo == "POST" else q).get("usuario")
+        if not (isinstance(usuario, str) and USUARIO_VALIDO.match(usuario)):
+            return 400, {"error": "usuario no válido"}
+        destino = f"{self.mapper}/panel/excepciones/{urllib.parse.quote(usuario, safe='')}"
+        if metodo == "DELETE":
+            return self.llamar("DELETE", destino, None, token)
+        servicios, motivo, hasta = cuerpo.get("servicios"), cuerpo.get("motivo"), cuerpo.get("hasta") or None
+        if not (isinstance(servicios, list) and servicios and all(isinstance(s, str) for s in servicios)):
+            return 400, {"error": "elija al menos un servicio"}
+        if not (isinstance(motivo, str) and motivo.strip()):
+            return 400, {"error": "escriba el motivo"}
+        if hasta is not None and not (isinstance(hasta, str) and FECHA_VALIDA.match(hasta)):
+            return 400, {"error": "fecha no válida"}
+        return self.llamar("POST", destino, {"servicios": servicios, "motivo": motivo.strip(), "hasta": hasta}, token)

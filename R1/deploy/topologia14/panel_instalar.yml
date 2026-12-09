@@ -95,13 +95,14 @@
             - {src: "{{ origen }}/datos.py", dest: datos.py}
             - {src: "{{ origen }}/flujos.py", dest: flujos.py}
             - {src: "{{ origen }}/configuracion.py", dest: configuracion.py}
+            - {src: "{{ origen }}/permisos.py", dest: permisos.py}
             - {src: "{{ origen }}/static/index.html", dest: static/index.html}
             - {src: "{{ origen }}/static/app.js", dest: static/app.js}
             - {src: "{{ origen }}/static/style.css", dest: static/style.css}
           register: programa
 
         - name: Comprobar que el programa es Python valido
-          ansible.builtin.command: python3 -c "import ast; [ast.parse(open('{{ destino }}/' + f, encoding='utf-8').read()) for f in ('panel.py', 'datos.py', 'flujos.py', 'configuracion.py')]"
+          ansible.builtin.command: python3 -c "import ast; [ast.parse(open('{{ destino }}/' + f, encoding='utf-8').read()) for f in ('panel.py', 'datos.py', 'flujos.py', 'configuracion.py', 'permisos.py')]"
           changed_when: false
 
         - name: Configuracion (credenciales de ONOS; solo la lee root)
