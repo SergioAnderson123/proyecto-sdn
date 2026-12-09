@@ -99,6 +99,13 @@ def sesion_de(mac, sesiones):
     return (sesiones or {}).get("sessions", {}).get(mac.lower())
 
 
+def sesion_propia(sesion, uid):
+    """True si esa sesion es de la identidad 802.1X activa (o un ascenso sobre ella: `base`). La MAC puede tener la de otra
+    persona, por ejemplo la de un invitado del portal, y mostrarla como concedida a esta identidad seria falso."""
+    nombre = sesion.get("base") or sesion.get("username")
+    return not nombre or str(nombre).split("@")[0].lower() == str(uid).split("@")[0].lower()
+
+
 def ultimo_rechazo(mac, eventos, desde):
     """El ultimo evento de rechazo o conflicto del Policy Mapper para esa MAC, posterior a `desde`."""
     lista = eventos or []        # el Policy Mapper puede no haber contestado (None): sin datos no hay rechazo que mostrar
@@ -313,11 +320,14 @@ class Agente:
                 "defecto": self.defecto, "mensaje": "", "sesion": None, "log": list(self.log)[-25:]}
         if estado == "autenticado":
             sesion = sesion_de(mac, self.consultar_mapper("/sessions")) if mac else None
+            ajena = None
+            if sesion and not sesion_propia(sesion, activo):
+                ajena, sesion = sesion, None
             if not sesion:
                 self._cache.pop("/sessions", None)   # recien autenticado: que la siguiente consulta no use datos viejos
             if sesion:
                 resp["sesion"] = sesion
-                resp["mensaje"] = f"Acceso concedido como {rol} (VLAN {sesion.get('vlan', vlan)})"
+                resp["mensaje"] = f"Acceso concedido como {sesion.get('rol') or rol} (VLAN {sesion.get('vlan', vlan)})"
                 if "/sessions" in self._anteriores:
                     resp["mensaje"] += " [dato anterior: el Policy Mapper tardo en contestar]"
             else:
@@ -328,6 +338,10 @@ class Agente:
                 if rechazo:
                     resp["estado"] = "rechazado"
                     resp["mensaje"] = rechazo.get("detalle", "Acceso denegado por el Policy Mapper")
+                elif ajena:
+                    resp["estado"] = "rechazado"
+                    resp["mensaje"] = (f"Sin acceso con {activo}: este equipo tiene la sesion de {ajena.get('username')} "
+                                       f"({ajena.get('rol')}, {ajena.get('metodo')}). Cierre esa sesion primero")
                 else:
                     resp["mensaje"] = "Autenticado por 802.1X; sin datos del Policy Mapper"
         elif estado == "rechazado":

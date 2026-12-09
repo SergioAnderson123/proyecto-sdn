@@ -145,6 +145,27 @@ def test_estado_autenticado_con_los_datos_del_policy_mapper(agente, monkeypatch)
     assert {u["id"] for u in e["usuarios"]} >= {"profesor01", "support01"} and e["mac"] == MAC
 
 
+def test_la_sesion_de_otra_persona_en_esta_mac_no_se_muestra_como_concedida(agente, monkeypatch):
+    # Visto en vivo (9-dic): h2 con sesion de invitado del portal; al conectar alumno01 decia "concedido como Alumno (VLAN 50)"
+    agente.conectar("alumno01")
+    monkeypatch.setattr(agente, "_wpa_cli", lambda: {"suppPortStatus": "Authorized"})
+    invitado = {"sessions": {MAC: {"username": "guest01", "rol": "Invitado", "vlan": 50, "metodo": "Portal", "base": None}}}
+    monkeypatch.setattr(ag, "http_json", lambda url, timeout=3: [] if url.endswith("/events") else invitado)
+    e = agente.estado()
+    assert e["estado"] == "rechazado" and e["sesion"] is None
+    assert "concedido" not in e["mensaje"] and "guest01" in e["mensaje"]
+
+
+def test_un_ascenso_sobre_la_identidad_activa_muestra_el_rol_de_la_sesion(agente, monkeypatch):
+    agente.conectar("alumno01")
+    monkeypatch.setattr(agente, "_wpa_cli", lambda: {"suppPortStatus": "Authorized"})
+    ascenso = {"sessions": {MAC: {"username": "profesor01", "rol": "Docente", "vlan": 10, "metodo": "Portal",
+                                  "base": "alumno01@example.org"}}}
+    monkeypatch.setattr(ag, "http_json", lambda url, timeout=3: ascenso)
+    e = agente.estado()
+    assert e["estado"] == "autenticado" and "como Docente (VLAN 10)" in e["mensaje"]
+
+
 def test_la_pagina_no_satura_al_policy_mapper_con_una_consulta_por_cada_refresco(agente, monkeypatch):
     agente.conectar("profesor01")
     monkeypatch.setattr(agente, "_wpa_cli", lambda: {"suppPortStatus": "Authorized"})
