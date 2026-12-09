@@ -122,7 +122,8 @@ El panel del server (`R2/panel`, `localhost:8490` por el puente del superadmin) 
 - **Roles propios:** se guardan en `/var/lib/sdn-policy-mapper/roles.yaml` (`ROLES_PATH`), sin tocar `policy.yaml`. Cada uno recibe una tabla libre (= VLAN) y solo los servicios marcados; `admin_panel` y `network_management` no se pueden dar. Acceso por rol: ascenso desde un equipo de alumno, cuenta directa y/o equipo con certificado. Al guardar o borrar se rehace su tabla en los switches.
 - **Cuentas del portal:** para docente, invitado o un rol propio con acceso por portal. Clave de 8 o más, guardada con hash en LDAP. Solo se borran las creadas desde el panel.
 - **Equipos con certificado:** un equipo existente pasa al grupo LDAP `rol_<nombre>` (o vuelve a `alumno`); se cierra su sesión y hay que volver a conectar. El certificado no cambia y **RADIUS no se toca**: si RADIUS no nombra el rol, el mapper lo busca en los grupos LDAP. El superadmin no se puede mover.
-- **Pendiente:** el comparador de flujos (`panel_config.yml`) y la pestaña Políticas no conocen los roles propios; marcarán sus flujos como «sobran».
+- **Servicios de los roles actuales** (docente, alumno, invitado, soporte): se marcan en «Roles y cuentas»; se guardan como `ajustes` en `roles.yaml` y se aplican al instante a las tablas de los switches (también a quien ya tiene sesión). «Restaurar» vuelve a `policy.yaml`. No se tocan `admin_panel`, `network_management` ni el superadmin.
+- **Pestaña Políticas:** roles y matriz se leen en vivo del mapper (`GET /policy/efectiva`). «Reglas que R2 instala» y la comparación con un switch salen de la foto: repetir `panel_config.yml` (ahora pide los roles propios y ajustes al mapper con `PANEL_MAPPER_URL`, por defecto `http://192.168.201.2:5000`).
 - Desplegar: mapper con `--force-recreate` (§8, hay variable nueva en compose) y `panel_instalar.yml`.
 
 ## 7. Verificación (resultados esperados)
