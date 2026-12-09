@@ -467,8 +467,17 @@ async function pintarPermisos() {
   }
   if (!perToken) return;
   const d = await admin("GET", "/api/admin/excepciones");
-  const sel = $("per-servicios");
-  if (!sel.options.length) for (const s of d.services) if (!d.no_excepcionables.includes(s)) { const o = el("option", s); o.value = s; sel.appendChild(o); }
+  const caja = $("per-servicios");
+  if (!caja.firstChild) for (const s of d.services) if (!d.no_excepcionables.includes(s)) {
+    const m = el("label");
+    const c = document.createElement("input");
+    c.type = "checkbox";
+    c.value = s;
+    c.addEventListener("change", resumirServicios);
+    m.appendChild(c);
+    m.appendChild(document.createTextNode(s));
+    caja.appendChild(m);
+  }
   const tb = $("t-per").tBodies[0];
   vaciar(tb);
   for (const e of d.lista) {
@@ -478,6 +487,14 @@ async function pintarPermisos() {
     fila(tb, [e.usuario, e.servicios.join(", "), e.motivo, e.hasta, b]);
   }
   if (!d.lista.length) fila(tb, ["Sin excepciones", "", "", "", ""]);
+}
+
+function serviciosElegidos() { return Array.from(document.querySelectorAll("#per-servicios input:checked")).map((c) => c.value); }
+
+function resumirServicios() {
+  const elegidos = serviciosElegidos();
+  $("per-elegidos").textContent = elegidos.length ? elegidos.join(", ") : "Elegir…";
+  for (const c of document.querySelectorAll("#per-servicios input")) c.disabled = !c.checked && elegidos.length >= 3;   // tope del Policy Mapper
 }
 
 async function accionPermisos(hacer) {
@@ -501,9 +518,11 @@ $("f-login").addEventListener("submit", (ev) => {
 $("f-per").addEventListener("submit", (ev) => {
   ev.preventDefault();
   accionPermisos(async () => {
-    const servicios = Array.from($("per-servicios").selectedOptions).map((o) => o.value);
+    const servicios = serviciosElegidos();
     await admin("POST", "/api/admin/excepciones", { usuario: $("per-usuario").value.trim(), servicios, motivo: $("per-motivo").value, hasta: $("per-hasta").value || null });
     $("f-per").reset();
+    resumirServicios();
+    $("per-desplegable").open = false;
   });
 });
 $("per-salir").addEventListener("click", () => accionPermisos(async () => {

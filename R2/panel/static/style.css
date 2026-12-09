@@ -24,7 +24,11 @@ td.mono, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px
 .avisos li.alto { border-left-color: var(--alto); } .avisos li.medio { border-left-color: var(--medio); }
 .sinavisos { color: var(--ok); }
 .filtros { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 6px 0 10px; }
-.filtros label { display: flex; flex-direction: column; font-size: 12px; color: var(--suave); gap: 2px; }
+.filtros label, .filtros .campo { display: flex; flex-direction: column; font-size: 12px; color: var(--suave); gap: 2px; }
+.desplegable { position: relative; font-size: 14px; color: var(--texto); }
+.desplegable summary { cursor: pointer; min-width: 240px; padding: 4px 8px; border: 1px solid var(--borde); border-radius: 6px; background: var(--card); }
+.desplegable .opciones { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 100%; max-height: 260px; overflow-y: auto; background: var(--card); border: 1px solid var(--borde); border-radius: 6px; padding: 4px 0; box-shadow: 0 6px 18px rgba(15, 45, 74, .15); }
+.filtros .opciones label { flex-direction: row; align-items: center; gap: 6px; padding: 3px 10px; font-size: 13px; color: var(--texto); cursor: pointer; white-space: nowrap; }
 input, select, button[type=submit] { font: inherit; padding: 4px 8px; border: 1px solid var(--borde); border-radius: 6px; background: var(--card); color: var(--texto); }
 button[type=submit] { cursor: pointer; background: var(--primario); color: var(--card); border-color: var(--primario); }
 .cuenta { font-size: 12px; color: var(--suave); font-weight: 400; }

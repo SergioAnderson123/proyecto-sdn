@@ -154,7 +154,9 @@
       <h3>Nueva excepción</h3>
       <form id="f-per" class="filtros">
         <label>Usuario (LDAP) <input id="per-usuario" placeholder="p. ej. profesor01" required></label>
-        <label>Servicios (hasta 3) <select id="per-servicios" multiple size="8" required></select></label>
+        <div class="campo">Servicios (hasta 3)
+          <details id="per-desplegable" class="desplegable"><summary id="per-elegidos">Elegir…</summary><div id="per-servicios" class="opciones"></div></details>
+        </div>
         <label>Motivo <input id="per-motivo" placeholder="p. ej. Coordinación de matrícula" size="36" required></label>
         <label>Vence (opcional) <input id="per-hasta" type="date"></label>
         <button type="submit">Guardar</button>
