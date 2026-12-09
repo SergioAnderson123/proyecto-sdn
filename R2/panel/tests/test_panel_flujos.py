@@ -181,3 +181,20 @@ def test_la_pagina_de_flujos_no_construye_html_con_datos_ajenos():
     html = open(os.path.join(RAIZ, "static", "index.html"), encoding="utf-8").read()
     for campo in ("tabla", "prioridad", "app", "estado", "in_port", "eth_src", "eth_dst", "ip_dst", "ip_dst_cubre", "tcp_dst", "accion", "con_paquetes", "texto"):
         assert f'id="fl-{campo}"' in html, campo
+
+
+def test_comparar_usa_lo_esperado_del_mapper_en_vivo_cuando_contesta(servidor):
+    """Con roles propios o ajustes la foto queda vieja: el panel pide al mapper lo que instalaría ahora y no necesita panel_config.yml."""
+    from permisos import Permisos
+    esperados = [{"priority": 30000, "tableId": 20, "deviceId": ACC1, "selector": {"criteria": [{"type": "VLAN_VID", "vlanId": 20}, {"type": "ETH_TYPE", "ethType": "0x0800"},
+                 {"type": "IP_PROTO", "protocol": 6}, {"type": "IPV4_DST", "ip": "10.0.0.10/32"}, {"type": "TCP_DST", "tcpPort": 8001}]}, "treatment": {"instructions": [{"type": "TABLE", "tableId": 60}]}},
+                 {"priority": 30000, "tableId": 11, "deviceId": ACC1, "selector": {"criteria": [{"type": "VLAN_VID", "vlanId": 11}]}, "treatment": {"instructions": []}}]
+    permisos = Permisos("http://m", lambda m, u, c=None, t="": (200, {"flujos": esperados}))
+    rec = p.Recolector(CFG, d.Historial(), leer=Fuentes(**_devs("ctrl2"), **_vig()), reloj=lambda: AHORA)
+    rec.ciclo()
+    lector = fl.LectorFlujos(CFG["onos"], Onos(), ahora=lambda: AHORA, usuario="onos", clave="rocks")
+    codigo, cuerpo = p.respuesta_comparar({"switch": "acc-1"}, rec.estado(), lector, None, VM, "10.20.11.14", permisos)
+    assert codigo == 200 and cuerpo["origen"] == "mapper (en vivo)"
+    assert cuerpo["comparacion"]["esperados"] == 2 and cuerpo["comparacion"]["n_faltan"] >= 1       # el rol nuevo (tabla 11) no está instalado en el switch de la prueba
+    sin_mapper = Permisos("http://m", lambda m, u, c=None, t="": (502, {"error": "x"}))
+    assert p.respuesta_comparar({"switch": "acc-1"}, rec.estado(), lector, None, VM, "10.20.11.14", sin_mapper)[0] == 409   # sin foto ni mapper, lo dice

@@ -353,7 +353,7 @@ async function pintarPoliticas() {
   for (const h of ["Servicio"].concat(matrices)) cab.appendChild(el("th", h));
   $("t-matriz").tHead.appendChild(cab);
   const servicios = Object.keys(matriz[matrices[0]] || {});
-  for (const s of servicios) fila($("t-matriz").tBodies[0], [s].concat(matrices.map((m) => (matriz[m][s] === true ? "permitido" : matriz[m][s] === false ? "denegado" : "sin regla (denegado)"))));
+  for (const s of servicios) fila($("t-matriz").tBodies[0], [s].concat(matrices.map((m) => (matriz[m][s] === true ? "permitido" : "denegado"))));
   for (const [n, s] of Object.entries(pol.servicios)) fila($("t-servicios").tBodies[0], [n, s.ip, s.tcp, ""]);
   for (const n of pol.sin_host) fila($("t-servicios").tBodies[0], [n, "—", "—", "tiene reglas pero ningún host: no se instala"]);
   const li = (t) => $("pol-otros").appendChild(el("li", t));

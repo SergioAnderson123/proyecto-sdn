@@ -102,7 +102,7 @@
 
   <section id="v-politicas" hidden>
     <h2>Políticas de acceso (R2) <span id="pol-info" class="cuenta"></span></h2>
-    <p class="ayuda">Lo que dicen <span class="mono">policy.yaml</span> y <span class="mono">policy.local.yaml</span>, interpretado con el mismo código del Policy Mapper. Solo lectura aquí: los servicios de cada rol se cambian en «Roles y cuentas». Roles y matriz se leen en vivo del mapper; «Reglas que R2 instala» y la comparación con un switch salen de la foto (<span class="mono">panel_config.yml</span>) y se actualizan al repetirla.</p>
+    <p class="ayuda">Lo que dicen <span class="mono">policy.yaml</span> y <span class="mono">policy.local.yaml</span>, interpretado con el mismo código del Policy Mapper. Solo lectura aquí: los servicios de cada rol se cambian en «Roles y cuentas». Roles, matriz, «Reglas que R2 instala» y la comparación con un switch se piden en vivo al mapper, así que ya incluyen los roles propios y los ajustes. Solo si el mapper no contesta se usa la foto de <span class="mono">panel_config.yml</span>.</p>
     <p id="pol-error" class="error"></p>
     <h3>Roles</h3>
     <table id="t-roles"><thead><tr><th>Rol (grupo LDAP)</th><th>Matriz</th><th>Tabla y VLAN</th><th>Puede alcanzar</th><th>No puede</th></tr></thead><tbody></tbody></table>

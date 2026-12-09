@@ -80,6 +80,16 @@ class Permisos:
         codigo, d = self.llamar("GET", f"{self.mapper}/policy/efectiva", None, "")
         return d if codigo == 200 and isinstance(d.get("roles"), list) and isinstance(d.get("matriz"), dict) else None
 
+    def esperados(self, dpid: str):
+        """Flujos (formato ONOS) que el mapper instalaría en ese switch con la política de ahora, o None si no contesta."""
+        codigo, d = self.llamar("GET", f"{self.mapper}/policy/esperados/{urllib.parse.quote(dpid, safe=':')}", None, "")
+        return d["flujos"] if codigo == 200 and isinstance(d.get("flujos"), list) else None
+
+    def por_rol(self):
+        """{rol: flujos de su tabla} como los instala un switch de acceso, o None."""
+        codigo, d = self.llamar("GET", f"{self.mapper}/policy/por-rol", None, "")
+        return d["roles"] if codigo == 200 and isinstance(d.get("roles"), dict) else None
+
     def atender(self, metodo: str, ruta: str, q: dict, cuerpo: dict, token: str):
         """(código, dict) de las rutas /api/admin/*."""
         if ruta == "/api/admin/login" and metodo == "POST":

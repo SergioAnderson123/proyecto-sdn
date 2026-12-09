@@ -185,19 +185,30 @@ def respuesta_flujos(q: Dict[str, str], est: dict, lector: "flujos.LectorFlujos"
                  "flujos": lista[pagina * limite:(pagina + 1) * limite], "cuentas": flujos.cuentas(todos), "comandos": flujos.comandos_ovs(filtros, cookie_app=cookie), "filtros": filtros}
 
 
-def respuesta_comparar(q: Dict[str, str], est: dict, lector: "flujos.LectorFlujos", config, vm_switch: dict, acceso_ssh: str) -> Tuple[int, dict]:
+APP_R2 = "org.campus.r2"
+
+
+def _esperado_para_mostrar(f: dict) -> dict:
+    return flujos.normalizar(dict(f, appId=APP_R2, state="(esperado)"))
+
+
+def respuesta_comparar(q: Dict[str, str], est: dict, lector: "flujos.LectorFlujos", config, vm_switch: dict, acceso_ssh: str, permisos=None) -> Tuple[int, dict]:
     """`/api/politica/comparar`: lo que R2 espera en un switch frente a lo que hay instalado bajo su appId."""
-    pol = config.politica(con_esperados=True) if config is not None else None
-    if not pol or "esperados" not in pol:
-        return 409, {"error": "no hay política interpretada: ejecute panel_config.yml para generarla" + (f" ({pol['error']})" if pol and pol.get("error") else "")}
     switches = lista_de_switches(est, vm_switch, acceso_ssh)
     pedido = (q.get("switch") or "").strip()
     sw = next((s for s in switches if pedido in (s["id"], s["nombre"])), None)
     if sw is None:
         return 400, {"error": "switch desconocido", "switches": [s["nombre"] for s in switches]}
-    esperados = (pol["esperados"].get(sw["id"]) or {}).get("flujos")
-    if esperados is None:
-        return 404, {"error": f"la política no incluye al switch {sw['nombre']}"}
+    vivo = permisos.esperados(sw["id"]) if permisos is not None else None        # lo que el mapper instalaría AHORA: ya incluye roles propios y ajustes
+    if vivo is not None:
+        esperados, pol = [_esperado_para_mostrar(f) for f in vivo], {"origen": "mapper (en vivo)"}
+    else:
+        pol = config.politica(con_esperados=True) if config is not None else None
+        if not pol or "esperados" not in pol:
+            return 409, {"error": "no hay política interpretada: ejecute panel_config.yml para generarla" + (f" ({pol['error']})" if pol and pol.get("error") else "")}
+        esperados = (pol["esperados"].get(sw["id"]) or {}).get("flujos")
+        if esperados is None:
+            return 404, {"error": f"la política no incluye al switch {sw['nombre']}"}
     lec = lector.obtener(sw["id"], sw["maestro"], forzar=q.get("actualizar") == "1")
     if lec["error"] and not lec["flujos"]:
         return 200, {"switch": sw, "error": lec["error"], "comparacion": None, "origen": pol.get("origen")}
@@ -285,9 +296,12 @@ def hacer_manejador(rec: Recolector, historial: "datos.Historial", roles_admin, 
                 vivo = permisos.efectiva() if permisos is not None and pol and "error" not in pol else None
                 if vivo:      # lo hecho desde el panel se ve al instante; flujos por rol y comparación siguen siendo de la foto de panel_config.yml
                     pol = dict(pol, roles=vivo["roles"], matriz=vivo["matriz"], en_vivo=True)
+                    por_rol = permisos.por_rol()
+                    if por_rol:
+                        pol["flujos_por_rol"] = {r: [_esperado_para_mostrar(f) for f in fl] for r, fl in por_rol.items()}
                 return self._json(dict(config.estado(), politica=pol))
-            if config is not None and lector is not None and ruta == "/api/politica/comparar":
-                codigo, cuerpo = respuesta_comparar(q, est, lector, config, vm_switch, acceso_ssh)
+            if (config is not None or permisos is not None) and lector is not None and ruta == "/api/politica/comparar":
+                codigo, cuerpo = respuesta_comparar(q, est, lector, config, vm_switch, acceso_ssh, permisos)
                 return self._json(cuerpo, codigo)
             if ruta == "/api/eventos":
                 evs = historial.listar(tipo=q.get("tipo") or None, usuario=q.get("usuario") or None, mac=q.get("mac") or None, texto=q.get("texto") or None,
