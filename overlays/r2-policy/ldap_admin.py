@@ -106,7 +106,8 @@ def listar(conexion=None) -> dict:
     """{cuentas: [{usuario, grupos}] creadas por el panel, equipos: [{usuario, grupos}] identidades 802.1X}."""
     con = conexion or conectar()
     grupos = _grupos(con)
-    con.search(f"ou=users,{portal_auth.LDAP_BASE}", "(objectClass=inetOrgPerson)", attributes=["uid", "employeeType", "physicalDeliveryOfficeName"])
+    con.search(f"ou=users,{portal_auth.LDAP_BASE}", "(objectClass=inetOrgPerson)",
+               attributes=["uid", "employeeType", "physicalDeliveryOfficeName", "roomNumber", "description"])
     cuentas, equipos = [], []
     for e in list(con.entries):
         uid = str(e.uid)
@@ -114,7 +115,8 @@ def listar(conexion=None) -> dict:
         if MARCA in _valores(e, "employeeType"):
             cuentas.append({"usuario": uid, "grupos": suyos})
         elif _valores(e, "physicalDeliveryOfficeName") and "superadmin" not in suyos:
-            equipos.append({"usuario": uid, "grupos": suyos})
+            equipos.append({"usuario": uid, "grupos": suyos, "switch": _valores(e, "physicalDeliveryOfficeName")[0],
+                            "puerto": (_valores(e, "roomNumber") or [""])[0], "mac": (_valores(e, "description") or [""])[0].lower()})
     return {"cuentas": sorted(cuentas, key=lambda x: x["usuario"]), "equipos": sorted(equipos, key=lambda x: x["usuario"])}
 
 

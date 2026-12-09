@@ -153,3 +153,16 @@ def test_las_rutas_exigen_token(panel):
     assert panel["http"].get("/panel/roles").status_code == 401
     assert panel["http"].post("/panel/roles/lab", json={"servicios": ["print_server"], "acceso": ["ascenso"]}).status_code == 401
     assert panel["http"].delete("/panel/cuentas/x").status_code == 401
+
+
+def test_la_lista_de_equipos_trae_la_ubicacion_y_omite_los_de_switches_que_no_existen(panel, monkeypatch):
+    async def solo(*a):
+        return ["of:1"]
+    monkeypatch.setattr(pm.policy_tables, "dispositivos", solo)
+    equipos = panel["http"].get("/panel/roles", headers=panel["cab"]).json()["equipos"]
+    assert {e["usuario"] for e in equipos} == {"alumno01", "alumno02"} and all(e["switch"] == "of:1" for e in equipos)
+
+    async def otro(*a):
+        return ["of:otro"]
+    monkeypatch.setattr(pm.policy_tables, "dispositivos", otro)
+    assert panel["http"].get("/panel/roles", headers=panel["cab"]).json()["equipos"] == []

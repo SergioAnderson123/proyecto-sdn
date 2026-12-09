@@ -1414,6 +1414,10 @@ async def panel_roles(usuario_panel: str = Depends(_verificar_panel)):
     """Roles propios, servicios que se les pueden dar, cuentas creadas por el panel y equipos con certificado."""
     propios = roles_propios.leer(_ruta_roles())
     datos = await _ldap(ldap_admin.listar)
+    # solo los equipos atados a un switch que existe: LDAP trae también identidades de otra topología (Mininet)
+    reales = set(await policy_tables.dispositivos(ONOS_BASE_URL, ONOS_AUTH))
+    if reales:
+        datos["equipos"] = [e for e in datos["equipos"] if e["switch"] in reales]
     portal = [r for r in ("docente", "invitado") if r in POLITICA["roles"]] + sorted(
         n for n, d in propios.items() if {"ascenso", "directo"} & set(d["acceso"]))
     return {"roles": [dict(d, nombre=n) for n, d in sorted(propios.items())],
