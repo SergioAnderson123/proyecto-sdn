@@ -1,0 +1,101 @@
+# Actualiza el servidor del portal cautivo del `server` (apps/portal_cautivo/server.py). Adaptado de topologia14-deploy/portal_actualizar.yml
+# (el mismo playbook que escribio ese fix directamente en t14; aqui el codigo vive en apps/portal_cautivo, no R2/portal_cautivo). NO toca la
+# IP del server, el TLS ni el token del portal, y no necesita credenciales de ONOS.
+#   PLAYBOOK=portal_actualizar.yml ./lanzar.sh                       # copia el servidor nuevo (con copia de seguridad del anterior) y reinicia r1-portal
+#   PLAYBOOK=portal_actualizar.yml ./lanzar.sh -e accion=revertir    # vuelve al servidor anterior
+# ctrl-2 unico (arch-v2): MAPPER_URL=http://192.168.201.2:5000, PORTAL_IP=10.0.0.60, PORTAL_PUERTOS=8080,8083 — ver
+# docs/PENDIENTES_PORTAL_SUPERADMIN_2026-12-06.md para el detalle de por que estos valores (antes: arquitectura de 3 nodos / gateway HA).
+# Si la arquitectura cambia de nuevo, actualizar estas vars, no los valores que trae hoy /etc/systemd/system/r1-portal.service.
+- name: Actualizar el portal cautivo en el server
+  hosts: server
+  become: true
+  gather_facts: false
+  vars:
+    accion: actualizar               # actualizar | revertir
+    origen: "{{ playbook_dir }}/../../apps/portal_cautivo"
+    destino: /opt/portal
+    ip_portal: 10.0.0.60
+    puerto_portal: 8080
+    puerto_desvio: 8083
+    mapper_ip: 192.168.201.2
+  tasks:
+    - name: Fijar las variables de entorno del servicio (ctrl-2 unico)
+      block:
+        - name: Environment=MAPPER_URL
+          ansible.builtin.lineinfile:
+            path: /etc/systemd/system/r1-portal.service
+            regexp: '^Environment=MAPPER_URL='
+            line: "Environment=MAPPER_URL=http://{{ mapper_ip }}:5000"
+          register: env_mapper
+        - name: Environment=PORTAL_IP
+          ansible.builtin.lineinfile:
+            path: /etc/systemd/system/r1-portal.service
+            regexp: '^Environment=PORTAL_IP='
+            line: "Environment=PORTAL_IP={{ ip_portal }}"
+          register: env_ip
+        - name: Environment=PORTAL_PUERTOS
+          ansible.builtin.lineinfile:
+            path: /etc/systemd/system/r1-portal.service
+            regexp: '^Environment=PORTAL_PUERTOS='
+            line: "Environment=PORTAL_PUERTOS={{ puerto_portal }},{{ puerto_desvio }}"
+          register: env_puertos
+        - name: Recargar systemd si alguna linea cambio
+          ansible.builtin.systemd:
+            daemon_reload: true
+          when: env_mapper.changed or env_ip.changed or env_puertos.changed
+
+    - name: Volver al servidor anterior
+      when: accion == 'revertir'
+      block:
+        - name: Restaurar server.py desde la copia de seguridad
+          ansible.builtin.copy:
+            src: "{{ destino }}/server.py.bak"
+            dest: "{{ destino }}/server.py"
+            remote_src: true
+            mode: "0644"
+        - name: Reiniciar el portal
+          ansible.builtin.systemd:
+            name: r1-portal
+            state: restarted
+
+    - name: Instalar el servidor nuevo
+      when: accion != 'revertir'
+      block:
+        - name: Copiar el servidor nuevo como server.py.nuevo
+          ansible.builtin.copy:
+            src: "{{ origen }}/server.py"
+            dest: "{{ destino }}/server.py.nuevo"
+            mode: "0644"
+
+        - name: Comprobar que es Python valido antes de usarlo
+          ansible.builtin.command: python3 -c "import ast; ast.parse(open('{{ destino }}/server.py.nuevo', encoding='utf-8').read())"
+          changed_when: false
+
+        - name: Copia de seguridad del servidor actual (solo la primera vez)
+          ansible.builtin.command: cp -pn {{ destino }}/server.py {{ destino }}/server.py.bak
+          changed_when: false
+
+        - name: Poner el servidor nuevo
+          ansible.builtin.command: mv {{ destino }}/server.py.nuevo {{ destino }}/server.py
+          changed_when: true
+
+        - name: Reiniciar el portal
+          ansible.builtin.systemd:
+            name: r1-portal
+            state: restarted
+
+    - name: Esperar y comprobar que el portal contesta
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          sleep 3
+          echo "servicio: $(systemctl is-active r1-portal)"
+          echo "https://{{ ip_portal }}:{{ puerto_portal }}/ -> $(curl -sk -m 6 -o /dev/null -w '%{http_code}' https://{{ ip_portal }}:{{ puerto_portal }}/)"
+          journalctl -u r1-portal -n 3 --no-pager | cut -c1-200
+      register: comprobacion
+      changed_when: false
+      failed_when: "'servicio: active' not in comprobacion.stdout"
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ comprobacion.stdout_lines }}"
