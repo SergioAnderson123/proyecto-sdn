@@ -36,6 +36,7 @@ from pathlib import Path
 IFACE = os.environ.get("R1_IFACE", "ens4")
 DIR = Path(os.environ.get("R1_DIR", "/home/ubuntu/supp"))
 DEFECTO = os.environ.get("R1_USUARIO", "")
+SUGERIDO = os.environ.get("R1_SUGERIDO", "")   # identidad preseleccionada en la pagina; NO autentica sola (para eso, R1_USUARIO)
 MAPPER = os.environ.get("R1_MAPPER", "http://192.168.0.10:5000").rstrip("/")
 PUERTO = int(os.environ.get("R1_PUERTO", "8080"))
 TOKEN = os.environ.get("R1_TOKEN", "")
@@ -97,6 +98,13 @@ def estado_desde_wpa(datos, proceso_vivo, log):
 def sesion_de(mac, sesiones):
     """La sesion del Policy Mapper de esa MAC (el mapper devuelve {'sessions': {mac: {...}}})."""
     return (sesiones or {}).get("sessions", {}).get(mac.lower())
+
+
+def sesion_propia(sesion, uid):
+    """True si esa sesion es de la identidad 802.1X activa (o un ascenso sobre ella: `base`). La MAC puede tener la de otra
+    persona, por ejemplo la de un invitado del portal, y mostrarla como concedida a esta identidad seria falso."""
+    nombre = sesion.get("base") or sesion.get("username")
+    return not nombre or str(nombre).split("@")[0].lower() == str(uid).split("@")[0].lower()
 
 
 def ultimo_rechazo(mac, eventos, desde):
@@ -310,14 +318,17 @@ class Agente:
         rol, vlan = rol_de(activo) if activo else ("", None)
         resp = {"host": socket.gethostname(), "iface": self.iface, "mac": mac, "estado": estado, "usuario": activo,
                 "usuarios": [{"id": u, "rol": rol_de(u)[0], "vlan": rol_de(u)[1]} for u in self.usuarios()],
-                "defecto": self.defecto, "mensaje": "", "sesion": None, "log": list(self.log)[-25:]}
+                "defecto": self.defecto, "sugerido": SUGERIDO, "mensaje": "", "sesion": None, "log": list(self.log)[-25:]}
         if estado == "autenticado":
             sesion = sesion_de(mac, self.consultar_mapper("/sessions")) if mac else None
+            ajena = None
+            if sesion and not sesion_propia(sesion, activo):
+                ajena, sesion = sesion, None
             if not sesion:
                 self._cache.pop("/sessions", None)   # recien autenticado: que la siguiente consulta no use datos viejos
             if sesion:
                 resp["sesion"] = sesion
-                resp["mensaje"] = f"Acceso concedido como {rol} (VLAN {sesion.get('vlan', vlan)})"
+                resp["mensaje"] = f"Acceso concedido como {sesion.get('rol') or rol} (VLAN {sesion.get('vlan', vlan)})"
                 if "/sessions" in self._anteriores:
                     resp["mensaje"] += " [dato anterior: el Policy Mapper tardo en contestar]"
             else:
@@ -328,6 +339,10 @@ class Agente:
                 if rechazo:
                     resp["estado"] = "rechazado"
                     resp["mensaje"] = rechazo.get("detalle", "Acceso denegado por el Policy Mapper")
+                elif ajena:
+                    resp["estado"] = "rechazado"
+                    resp["mensaje"] = (f"Sin acceso con {activo}: este equipo tiene la sesion de {ajena.get('username')} "
+                                       f"({ajena.get('rol')}, {ajena.get('metodo')}). Cierre esa sesion primero")
                 else:
                     resp["mensaje"] = "Autenticado por 802.1X; sin datos del Policy Mapper"
         elif estado == "rechazado":
@@ -376,7 +391,7 @@ function fila(k,v){return v?`<dt>${k}</dt><dd>${v}</dd>`:""}
 async function refresca(){let e;try{e=await api("/api/estado")}catch(x){$("bt").textContent="Sin conexion con el agente";return}
  $("b").className="b "+e.estado;$("bt").textContent=T[e.estado]||e.estado;$("msg").textContent=e.mensaje;
  $("sub").textContent=e.host+" - adaptador "+e.iface;
- const s=$("u");if(primera||s.options.length!==e.usuarios.length){s.innerHTML=e.usuarios.map(u=>`<option value="${u.id}">${u.id} - ${u.rol}</option>`).join("");s.value=e.usuario||e.defecto||s.value;primera=false}
+ const s=$("u");if(primera||s.options.length!==e.usuarios.length){s.innerHTML=e.usuarios.map(u=>`<option value="${u.id}">${u.id} - ${u.rol}</option>`).join("");s.value=e.usuario||e.defecto||e.sugerido||s.value;primera=false}
  const se=e.sesion||{};$("dl").innerHTML=fila("Adaptador",e.iface+" ("+e.mac+")")+fila("Identidad",e.usuario)+fila("Rol",se.rol)+fila("VLAN",se.vlan)+fila("Switch",se.dpid)+fila("Puerto",se.port)+fila("Metodo",e.estado==="autenticado"?"EAP-TLS":"");
  $("log").textContent=e.log.join("\\n");$("log").scrollTop=1e6;
  $("des").disabled=e.estado==="desconectado"}

@@ -1,6 +1,7 @@
 # CAIDA DE UN CABLE EN VIVO con la capa 3 en produccion (docs/PLAN_CONMUTACION_CAPA3.md). Baja UNA interfaz de datos de un switch un rato, mide desde h1 cuanto tarda en recuperarse el acceso al servidor y vuelve a subirla SIEMPRE.
 #   PLAYBOOK=80_caida_cable.yml ./lanzar.sh                                               # solo LISTA los cables que ve ONOS (no cambia nada)
 #   PLAYBOOK=80_caida_cable.yml ./lanzar.sh -e accion=caida -e sw=acc-1 -e puerto=2 -e confirmar=true
+#   (arch-v2, ONOS unico en ctrl-2: anadir -e onos_ip=192.168.201.2 -e srv_ip=10.0.0.50 -e host_vigilante=node-ctrl-2; lo permitido da refused o succeeded)
 #   PLAYBOOK=80_caida_cable.yml ./lanzar.sh -e accion=subir -e sw=acc-1 -e puerto=2 -e confirmar=true   # por si la prueba se interrumpio: vuelve a subir la interfaz
 # Requisitos: sesion 802.1X de h1 (docente) activa y la capa 3 desplegada en ctrl-2. Antes y despues: PLAYBOOK=95_diagnostico_lazos.yml ./lanzar.sh. Freno: PLAYBOOK=99_freno_emergencia.yml ./lanzar.sh -e confirmar=true
 # Que hace: (1) h1 prueba cada segundo `nc` a 10.0.0.40:8001 (docente = refused = el servidor contesta; timed out = sin camino); (2) a los {{ inicio_s }} s se baja la interfaz del puerto elegido; (3) tras {{ caida_s }} s se vuelve a subir;
@@ -67,7 +68,7 @@
             ip_h1=$(ip -4 -o addr show dev ens4 | awk '{print $4}' | cut -d/ -f1 | grep '^10[.]0[.]1[.]' | head -1)
             r=$(nc -zv -w 1 -s "$ip_h1" {{ srv_ip }} {{ srv_puerto }} 2>&1 | tr '\n' ' ')
             case "$r" in
-              *refused*) e=OK;;
+              *refused*|*succeeded*) e=OK;;
               *) e=SIN_CAMINO;;
             esac
             echo "$(date +%T) $e" >> /tmp/medicion_cable.txt

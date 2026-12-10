@@ -7,6 +7,9 @@
 #   2. En el controlador (node-ctrl-2): lee (si existen) lo DESPLEGADO: policy.yaml y policy.local.yaml donde corre el mapper, y en /etc/vigilante el plan, los hosts fijos y la unidad del vigilante.
 #   3. En el borde: ejecuta apps/panel/exportar_config.py, que compara las copias (iguales o divergentes, con su diff) e interpreta la politica con el MISMO codigo del mapper (policy_tables).
 #   4. En el server: deja el JSON en /etc/panel-red/config.json (0644: no lleva secretos; son politicas, planes y MAC/IP de laboratorio).
+# CON arch-v2 EN CTRL-2: clonar esa rama en el borde (git clone --branch redesign/arch-v2 --single-branch <repo> ~/proyecto-sdn-redesign) y pasar -e codigo_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy -e carpeta_politica=/home/ubuntu/proyecto-sdn-redesign/overlays/r2-policy;
+# (si solo se pasa carpeta_politica, el codigo se toma de la misma carpeta);
+# si no, la pestaña Flujos > Comparar espera lo del policy_tables de ESTE clon (otra rama) y marca «faltan» y «sobran» aunque lo instalado sea correcto.
 # Hay que volver a correrlo cuando cambie algo (un policy.yaml nuevo, otro despliegue del vigilante): la foto NO se actualiza sola, y el panel dice de hace cuanto es.
 # Requisito: PyYAML en el borde (Ansible ya lo exige).
 - name: Preparar la carpeta de trabajo en el borde y copiar lo del repositorio
@@ -39,6 +42,7 @@
         dest: "{{ trabajo }}/repo/{{ item.nombre }}"
         mode: "0600"
       failed_when: false
+      when: item.nombre != 'policy.yaml' or (comparar_policy_repo | default(false) | bool)     # el policy.yaml del clon del borde es el de OTRA rama que el que corre en ctrl-2 (arch-v2): compararlos da un DIVERGE falso; -e comparar_policy_repo=true lo vuelve a comparar
       loop:
         - {origen: overlays/r2-policy/policy.yaml, nombre: policy.yaml}
         - {origen: overlays/r2-policy/planes/vnrt_topologia14.json, nombre: plan_capa3.json}
@@ -92,6 +96,7 @@
     - name: Ejecutar el exportador
       ansible.builtin.command: python3 {{ repo }}/apps/panel/exportar_config.py --carpeta {{ trabajo }} --salida {{ trabajo }}/config.json
       environment:
+        PANEL_MAPPER_URL: "{{ mapper_url_roles | default('http://192.168.201.2:5000') }}"     # roles propios y ajustes hechos desde el panel (los guarda el mapper)
         PANEL_CODIGO_POLITICA: "{{ codigo_politica | default(carpeta_politica) }}"
       register: exportado
       changed_when: false

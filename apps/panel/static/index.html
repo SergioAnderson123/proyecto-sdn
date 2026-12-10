@@ -8,7 +8,7 @@
 </head>
 <body>
 <header>
-  <h1>Panel de la red <span class="solo">solo lectura</span></h1>
+  <h1>Panel de la red <span class="solo" id="modo">solo lectura</span></h1>
   <nav id="pestanas">
     <button data-v="resumen" class="activa">Resumen</button>
     <button data-v="sesiones">Sesiones</button>
@@ -17,6 +17,8 @@
     <button data-v="flujos">Flujos</button>
     <button data-v="politicas">Políticas</button>
     <button data-v="config">Configuración</button>
+    <button data-v="permisos">Permisos por usuario</button>
+    <button data-v="roles">Roles y cuentas</button>
   </nav>
   <div id="estado" class="estado">cargando…</div>
 </header>
@@ -100,7 +102,7 @@
 
   <section id="v-politicas" hidden>
     <h2>Políticas de acceso (R2) <span id="pol-info" class="cuenta"></span></h2>
-    <p class="ayuda">Lo que dicen <span class="mono">policy.yaml</span> y <span class="mono">policy.local.yaml</span>, interpretado con el mismo código del Policy Mapper. Solo lectura: cambiar la política es un cambio del repositorio y un reinicio de cada réplica.</p>
+    <p class="ayuda">Lo que dicen <span class="mono">policy.yaml</span> y <span class="mono">policy.local.yaml</span>, interpretado con el mismo código del Policy Mapper. Solo lectura aquí: los servicios de cada rol se cambian en «Roles y cuentas». Roles, matriz, «Reglas que R2 instala» y la comparación con un switch se piden en vivo al mapper, así que ya incluyen los roles propios y los ajustes. Solo si el mapper no contesta se usa la foto de <span class="mono">panel_config.yml</span>.</p>
     <p id="pol-error" class="error"></p>
     <h3>Roles</h3>
     <table id="t-roles"><thead><tr><th>Rol (grupo LDAP)</th><th>Matriz</th><th>Tabla y VLAN</th><th>Puede alcanzar</th><th>No puede</th></tr></thead><tbody></tbody></table>
@@ -136,6 +138,72 @@
       <label class="ayuda">Copia <select id="cfg-copia"></select></label>
       <pre id="cfg-contenido" class="cmd"></pre>
       <div id="cfg-diffs"></div>
+    </div>
+  </section>
+
+  <section id="v-permisos" hidden>
+    <h2>Permisos por usuario <span id="per-info" class="cuenta"></span></h2>
+    <p class="ayuda">Abre a una cuenta de docente (nunca a la identidad de un equipo) hasta 3 servicios que su rol no tiene. Lo aplica el Policy Mapper, también a una sesión ya abierta.</p>
+    <p id="per-error" class="error"></p>
+    <form id="f-login" class="filtros" hidden>
+      <label>Usuario <input id="per-login-usuario" placeholder="superadmin01" autocomplete="username"></label>
+      <label>Contraseña <input id="per-login-clave" type="password" autocomplete="current-password"></label>
+      <label class="marca"><input type="checkbox" id="per-ver-clave"> Mostrar contraseña</label>
+      <button type="submit">Entrar</button>
+    </form>
+    <div id="per-edicion" hidden>
+      <h3>Nueva excepción</h3>
+      <form id="f-per" class="filtros">
+        <label>Usuario (LDAP) <select id="per-usuario" required></select></label>
+        <div class="campo">Servicios (hasta 3)
+          <details id="per-desplegable" class="desplegable"><summary id="per-elegidos">Elegir…</summary><div id="per-servicios" class="opciones"></div></details>
+        </div>
+        <label>Motivo <input id="per-motivo" placeholder="p. ej. Coordinación de matrícula" size="36" required></label>
+        <label>Vence (opcional) <input id="per-hasta" type="date"></label>
+        <button type="submit">Guardar</button>
+        <button type="button" id="per-salir">Cerrar sesión</button>
+      </form>
+      <h3>Excepciones vigentes</h3>
+      <table id="t-per"><thead><tr><th>Usuario</th><th>Servicios</th><th>Motivo</th><th>Vence</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+    <h3>Reglas de excepción en los switches <span id="per-reglas-info" class="cuenta"></span></h3>
+    <p class="ayuda">Leídas de ONOS (prioridad 30500). Solo existen mientras la cuenta tiene una sesión abierta: la regla lleva la MAC del equipo desde el que entró. Tras un cambio, ONOS tarda unos segundos.</p>
+    <form id="f-per-reglas" class="filtros"><button type="submit">Releer reglas</button></form>
+    <table id="t-per-reglas"><thead><tr><th>Switch</th><th>Tabla</th><th>Prio.</th><th>Coincide</th><th>Acciones</th><th>Paquetes</th><th>Estado</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section id="v-roles" hidden>
+    <h2>Roles y cuentas <span id="rol-info" class="cuenta"></span></h2>
+    <p id="rol-aviso" class="ayuda"></p>
+    <p id="rol-error" class="error"></p>
+    <div id="rol-edicion" hidden>
+      <h3>Servicios de los roles actuales</h3>
+      <p class="ayuda">Marca lo que cada rol alcanza (los de policy.yaml y los creados aquí) y pulsa Guardar: se aplica a los switches al instante, también a quien ya tiene sesión. «Restaurar» vuelve a lo que dice policy.yaml. <span class="mono">admin_panel</span> y <span class="mono">network_management</span> no se tocan desde aquí. Los cambios se ven en la pestaña Políticas.</p>
+      <table id="t-base"><thead><tr><th>Rol</th><th>Tabla y VLAN</th><th>Servicios que alcanza</th><th>Cómo se entra</th><th></th></tr></thead><tbody></tbody></table>
+      <h3>Rol nuevo</h3>
+      <p class="ayuda">Los roles que crees aparecen arriba, en la misma tabla, con sus servicios editables y el botón Borrar.</p>
+      <form id="f-rolnuevo" class="filtros">
+        <label>Nombre <input id="rol-nombre" placeholder="p. ej. laboratorio" required></label>
+        <div class="campo">Servicios <details class="desplegable"><summary id="rol-elegidos">Elegir…</summary><div id="rol-servicios" class="opciones"></div></details></div>
+        <div class="campo">Cómo se entra
+          <label class="marca"><input type="checkbox" name="acceso" value="ascenso"> subiendo desde un equipo de alumno</label>
+          <label class="marca"><input type="checkbox" name="acceso" value="directo"> cuenta directa, equipo sin sesión</label>
+          <label class="marca"><input type="checkbox" name="acceso" value="certificado"> equipo con certificado</label>
+        </div>
+        <button type="submit">Guardar rol</button>
+      </form>
+      <h3>Cuentas del portal</h3>
+      <form id="f-cuenta" class="filtros">
+        <label>Usuario <input id="cta-usuario" autocomplete="off" required></label>
+        <label>Contraseña (8 o más) <input id="cta-clave" type="password" autocomplete="new-password" required></label>
+        <label class="marca"><input type="checkbox" id="cta-ver"> Mostrar contraseña</label>
+        <label>Rol <select id="cta-rol" required></select></label>
+        <button type="submit">Crear cuenta</button>
+      </form>
+      <table id="t-cuentas"><thead><tr><th>Cuenta creada aquí</th><th>Grupo LDAP</th><th></th></tr></thead><tbody></tbody></table>
+      <h3>Equipos con certificado</h3>
+      <p class="ayuda">Al cambiar el rol de un equipo se cierra su sesión: hay que volver a pulsar Conectar en él.</p>
+      <table id="t-equipos"><thead><tr><th>Equipo</th><th>Ubicación</th><th>Identidad (certificado)</th><th>Rol actual</th><th>Cambiar a</th></tr></thead><tbody></tbody></table>
     </div>
   </section>
 

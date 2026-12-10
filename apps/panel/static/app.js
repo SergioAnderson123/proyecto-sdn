@@ -337,7 +337,7 @@ async function pintarPoliticas() {
   const d = await api("/api/politica");
   const pol = d.politica;
   politicaCache = pol;
-  $("pol-info").textContent = d.disponible ? "(foto de hace " + duracion(d.edad_s) + (pol && pol.origen ? ", de la copia de " + pol.origen : "") + ")" : "";
+  $("pol-info").textContent = d.disponible ? "(foto de hace " + duracion(d.edad_s) + (pol && pol.origen ? ", de la copia de " + pol.origen : "") + (pol && pol.en_vivo ? "; roles y matriz en vivo" : "") + ")" : "";
   const err = $("pol-error");
   err.textContent = !d.disponible ? (d.error || "Todavía no hay foto de la configuración.") : (pol && pol.error ? "No se pudo interpretar la política: " + pol.error : "");
   for (const id of ["t-roles", "t-servicios", "t-rol"]) vaciar($(id).tBodies[0]);
@@ -346,14 +346,16 @@ async function pintarPoliticas() {
   const matriz = pol.matriz;
   for (const r of pol.roles) {
     const m = matriz[r.matriz] || {};
-    fila($("t-roles").tBodies[0], [r.rol, r.matriz, r.tabla, Object.keys(m).filter((s) => m[s] === true && pol.servicios[s]).join(", ") || "—", Object.keys(m).filter((s) => m[s] !== true).join(", ") || "—"]);
+    fila($("t-roles").tBodies[0], [r.rol + (r.propio ? " (propio)" : r.ajustado ? " (ajustado)" : ""), r.matriz, r.tabla, Object.keys(m).filter((s) => m[s] === true && pol.servicios[s]).join(", ") || "—", Object.keys(m).filter((s) => m[s] !== true).join(", ") || "—"]);
   }
-  const matrices = Object.keys(matriz);
+  // Los roles propios salen en la tabla de roles de arriba, no como columna: con varios la matriz se saturaría
+  const propias = new Set(pol.roles.filter((r) => r.propio).map((r) => r.matriz));
+  const matrices = Object.keys(matriz).filter((m) => !propias.has(m));
   const cab = document.createElement("tr");
   for (const h of ["Servicio"].concat(matrices)) cab.appendChild(el("th", h));
   $("t-matriz").tHead.appendChild(cab);
   const servicios = Object.keys(matriz[matrices[0]] || {});
-  for (const s of servicios) fila($("t-matriz").tBodies[0], [s].concat(matrices.map((m) => (matriz[m][s] === true ? "permitido" : matriz[m][s] === false ? "denegado" : "sin regla (denegado)"))));
+  for (const s of servicios) fila($("t-matriz").tBodies[0], [s].concat(matrices.map((m) => (matriz[m][s] === true ? "permitido" : "denegado"))));
   for (const [n, s] of Object.entries(pol.servicios)) fila($("t-servicios").tBodies[0], [n, s.ip, s.tcp, ""]);
   for (const n of pol.sin_host) fila($("t-servicios").tBodies[0], [n, "—", "—", "tiene reglas pero ningún host: no se instala"]);
   const li = (t) => $("pol-otros").appendChild(el("li", t));
@@ -439,6 +441,282 @@ async function pintarConfig() {
   }
 }
 
+// ---------- permisos por usuario (lo único que cambia algo) ----------
+let perToken = "";   // solo en memoria: al recargar la página hay que volver a entrar
+let perQuien = "";
+let perDatos = null;   // la última respuesta de excepciones: qué tiene ya el rol y cada cuenta
+
+async function admin(metodo, ruta, cuerpo) {
+  const cab = {};
+  if (cuerpo) cab["Content-Type"] = "application/json";
+  if (perToken) cab["Authorization"] = "Bearer " + perToken;
+  const r = await fetch(ruta, { method: metodo, headers: cab, body: cuerpo ? JSON.stringify(cuerpo) : undefined, credentials: "same-origin", cache: "no-store" });
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* sin cuerpo */ }
+  if (r.status === 401 && perToken && ruta !== "/api/admin/login") { perToken = ""; await pintarPermisos(); }
+  if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+  return d;
+}
+
+// Las reglas se leen de ONOS con la misma ruta de la pestaña Flujos: leer no requiere iniciar sesión.
+async function pintarReglasDeExcepcion() {
+  const d = await api("/api/switches");
+  const tb = $("t-per-reglas").tBodies[0];
+  const filas = [];
+  const fallos = [];
+  for (const sw of d.switches) {
+    try {
+      const r = await api("/api/flujos?" + new URLSearchParams({ switch: sw.nombre, prioridad: "30500", actualizar: "1" }).toString());
+      for (const x of r.flujos) filas.push([sw.nombre, x.tabla, x.prioridad, el("span", x.coincide_texto, "mono"), x.acciones_texto, x.paquetes, x.estado]);
+      if (r.error) fallos.push(sw.nombre);
+    } catch (e) { fallos.push(sw.nombre); }
+  }
+  vaciar(tb);
+  for (const f of filas) fila(tb, f);
+  if (!filas.length) fila(tb, ["Ninguna regla de excepción instalada", "", "", "", "", "", ""]);
+  $("per-reglas-info").textContent = "(" + filas.length + ", leído " + new Date().toLocaleTimeString() + (fallos.length ? "; sin lectura de " + fallos.join(", ") : "") + ")";
+}
+
+async function pintarPermisos() {
+  await pintarReglasDeExcepcion();
+  const estado = await api("/api/admin/estado");
+  $("f-login").hidden = !estado.puede_editar || !!perToken;
+  $("per-edicion").hidden = !estado.puede_editar || !perToken;
+  $("modo").textContent = estado.puede_editar && perToken ? "edición de permisos" : "solo lectura";
+  $("per-info").textContent = perToken ? "(sesión de " + perQuien + ")" : "";
+  if (!estado.puede_editar) {
+    $("per-error").textContent = "Aquí solo se puede leer. Para cambiar permisos hay que entrar desde el equipo superadmin. Motivo: " + estado.motivo;
+    return;
+  }
+  if (!perToken) return;
+  const d = await admin("GET", "/api/admin/excepciones");
+  const cuentas = d.cuentas || [];
+  const lista = $("per-usuario");
+  const elegido = lista.value;
+  vaciar(lista);
+  const vacia = el("option", cuentas.length ? "Elegir profesor…" : "sin lista de profesores");
+  vacia.value = "";
+  lista.appendChild(vacia);
+  for (const u of cuentas) { const o = el("option", u); o.value = u; lista.appendChild(o); }
+  lista.value = cuentas.includes(elegido) ? elegido : "";
+  perDatos = d;
+  const caja = $("per-servicios");
+  if (!caja.firstChild) for (const s of d.services) if (!d.no_excepcionables.includes(s)) {
+    const m = el("label");
+    const c = document.createElement("input");
+    c.type = "checkbox";
+    c.value = s;
+    c.addEventListener("change", resumirServicios);
+    m.appendChild(c);
+    m.appendChild(document.createTextNode(s));
+    m.appendChild(el("span", "", "nota"));
+    caja.appendChild(m);
+  }
+  marcarServicios();
+  const tb = $("t-per").tBodies[0];
+  vaciar(tb);
+  for (const e of d.lista) {
+    const b = el("button", "Quitar");
+    b.type = "button";
+    b.addEventListener("click", () => accionPermisos(() => admin("DELETE", "/api/admin/excepciones?usuario=" + encodeURIComponent(e.usuario))));
+    fila(tb, [e.usuario, e.servicios.join(", "), e.motivo, e.hasta, b]);
+  }
+  if (!d.lista.length) fila(tb, ["Sin excepciones", "", "", "", ""]);
+}
+
+// Lo que la cuenta ya tiene (por su rol o por una excepción) sale marcado y no se puede volver a elegir.
+const casillas = () => Array.from(document.querySelectorAll("#per-servicios input"));
+function concedidos(usuario) {
+  const e = perDatos && perDatos.lista.find((x) => x.usuario.toLowerCase() === usuario.toLowerCase());
+  return e ? e.servicios : [];
+}
+function serviciosElegidos() { return casillas().filter((c) => c.checked && !c.dataset.fijo).map((c) => c.value); }
+
+function marcarServicios() {
+  const usuario = $("per-usuario").value;
+  const delRol = (perDatos && perDatos.ya_del_rol) || [];
+  const suyos = usuario ? concedidos(usuario) : [];
+  for (const c of casillas()) {
+    const motivo = !usuario ? "" : delRol.includes(c.value) ? "ya lo tiene su rol" : suyos.includes(c.value) ? "ya concedido" : "";
+    c.dataset.fijo = motivo ? "1" : "";
+    c.checked = !!motivo;
+    c.parentNode.querySelector(".nota").textContent = motivo ? "— " + motivo : "";
+  }
+  resumirServicios();
+}
+
+function resumirServicios() {
+  const usuario = $("per-usuario").value;
+  const nuevos = serviciosElegidos();
+  const libres = casillas().filter((c) => !c.dataset.fijo);
+  $("per-elegidos").textContent = !usuario ? "Elija primero un profesor" : nuevos.length ? nuevos.join(", ") : libres.length ? "Elegir…" : "Ya tiene todos";
+  const tope = usuario ? 3 - concedidos(usuario).length : 0;   // tope del Policy Mapper por cuenta
+  for (const c of casillas()) c.disabled = !usuario || !!c.dataset.fijo || (!c.checked && nuevos.length >= tope);
+}
+
+async function accionPermisos(hacer) {
+  $("per-error").textContent = "";
+  try { await hacer(); await pintarPermisos(); }
+  catch (e) { $("per-error").textContent = e.message; }
+}
+
+$("per-usuario").addEventListener("change", marcarServicios);
+$("f-per-reglas").addEventListener("submit", (ev) => { ev.preventDefault(); pintarReglasDeExcepcion(); });
+$("per-ver-clave").addEventListener("change", () => { $("per-login-clave").type = $("per-ver-clave").checked ? "text" : "password"; });
+$("f-login").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  accionPermisos(async () => {
+    const d = await admin("POST", "/api/admin/login", { usuario: $("per-login-usuario").value.trim(), clave: $("per-login-clave").value });
+    perToken = d.token;
+    perQuien = d.usuario;
+    $("per-login-clave").value = "";
+    $("per-login-clave").type = "password";
+    $("per-ver-clave").checked = false;
+  });
+});
+$("f-per").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  accionPermisos(async () => {
+    const usuario = $("per-usuario").value;
+    const nuevos = serviciosElegidos();
+    if (!nuevos.length) throw new Error("Elija un servicio que la cuenta todavía no tenga");
+    // el mapper reemplaza la entrada entera: se mandan también los ya concedidos
+    const servicios = concedidos(usuario).concat(nuevos);
+    await admin("POST", "/api/admin/excepciones", { usuario, servicios, motivo: $("per-motivo").value, hasta: $("per-hasta").value || null });
+    $("f-per").reset();
+    marcarServicios();
+    $("per-desplegable").open = false;
+  });
+});
+$("per-salir").addEventListener("click", () => accionPermisos(async () => {
+  try { await admin("POST", "/api/admin/logout"); } finally { perToken = ""; }
+}));
+
+// ---------- roles, cuentas y equipos ----------
+// Nombres de los equipos del laboratorio (por la MAC registrada en LDAP) y de sus switches de acceso; lo que no figure se muestra tal cual.
+const NOMBRES_DE_EQUIPO = { "fa:16:3e:b6:96:08": "h1", "fa:16:3e:71:08:66": "h2" };
+const NOMBRES_DE_ACCESO = { "of:0000e6925d87354b": "acc-1", "of:0000766a0c84c741": "acc-2" };
+const rolDeGrupo = (g) => g.startsWith("rol_") ? g.slice(4) : g === "soporteTI" ? "soporte" : g === "profesor" ? "docente" : g;
+function opciones(select, valores, vacio) {
+  vaciar(select);
+  const v = el("option", vacio);
+  v.value = "";
+  select.appendChild(v);
+  for (const x of valores) { const o = el("option", x); o.value = x; select.appendChild(o); }
+}
+
+function boton(texto, alPulsar) {
+  const b = el("button", texto);
+  b.type = "button";
+  b.addEventListener("click", alPulsar);
+  return b;
+}
+
+async function pintarRoles() {
+  const estado = await api("/api/admin/estado");
+  const puede = estado.puede_editar && !!perToken;
+  $("rol-edicion").hidden = !puede;
+  $("rol-info").textContent = perToken ? "(sesión de " + perQuien + ")" : "";
+  $("rol-aviso").textContent = puede ? "" : estado.puede_editar ? "Inicie sesión en la pestaña «Permisos por usuario» y vuelva aquí." : "Aquí solo se puede leer. Motivo: " + estado.motivo;
+  if (!puede) return;
+  const d = await admin("GET", "/api/admin/roles");
+  const caja = $("rol-servicios");
+  if (!caja.firstChild) for (const s of d.servicios) {
+    const m = el("label");
+    const c = document.createElement("input");
+    c.type = "checkbox";
+    c.value = s;
+    c.addEventListener("change", resumirServiciosDeRol);
+    m.appendChild(c);
+    m.appendChild(document.createTextNode(s));
+    caja.appendChild(m);
+  }
+  const tb = $("t-base").tBodies[0];
+  vaciar(tb);
+  // Una sola tabla para todos los roles: los de policy.yaml y los que se crearon aquí. `datos` = {nombre, tabla, servicios, etiqueta, entrada, guardar, extra}
+  const roles = (d.base || []).map((b) => ({ nombre: b.rol, tabla: b.tabla, servicios: b.servicios, etiqueta: b.rol + (b.ajustado ? " (ajustado)" : ""), entrada: "de policy.yaml",
+    guardar: (servicios) => admin("POST", "/api/admin/rolesbase", { nombre: b.rol, servicios }),
+    extra: b.ajustado ? boton("Restaurar", () => accionRoles(() => admin("DELETE", "/api/admin/rolesbase?nombre=" + encodeURIComponent(b.rol)))) : null }))
+    .concat(d.roles.map((r) => ({ nombre: r.nombre, tabla: r.tabla, servicios: r.servicios, etiqueta: r.nombre + " (propio)", entrada: r.acceso.join(", "),
+      guardar: (servicios) => admin("POST", "/api/admin/roles", { nombre: r.nombre, servicios, acceso: r.acceso }),
+      extra: boton("Borrar", () => accionRoles(() => admin("DELETE", "/api/admin/roles?nombre=" + encodeURIComponent(r.nombre)))) })));
+  for (const b of roles) {
+    const det = document.createElement("details");
+    det.className = "desplegable";
+    const resumen = el("summary", b.servicios.join(", ") || "ninguno");
+    const caja = el("div", null, "opciones");
+    det.appendChild(resumen);
+    det.appendChild(caja);
+    const marcas = [];
+    for (const s of d.servicios) {
+      const m = el("label");
+      const c = document.createElement("input");
+      c.type = "checkbox";
+      c.value = s;
+      c.checked = b.servicios.includes(s);
+      c.addEventListener("change", () => { resumen.textContent = marcas.filter((x) => x.checked).map((x) => x.value).join(", ") || "ninguno"; });
+      marcas.push(c);
+      m.appendChild(c);
+      m.appendChild(document.createTextNode(s));
+      caja.appendChild(m);
+    }
+    const acciones = el("span");
+    acciones.appendChild(boton("Guardar", () => accionRoles(() => b.guardar(marcas.filter((x) => x.checked).map((x) => x.value)))));
+    if (b.extra) { acciones.appendChild(document.createTextNode(" ")); acciones.appendChild(b.extra); }
+    fila(tb, [b.etiqueta, b.tabla, det, b.entrada, acciones]);
+  }
+  opciones($("cta-rol"), d.roles_cuenta, "Elegir rol…");
+  const tc = $("t-cuentas").tBodies[0];
+  vaciar(tc);
+  for (const c of d.cuentas) fila(tc, [c.usuario, c.grupos.join(", "),
+    boton("Borrar", () => accionRoles(() => admin("DELETE", "/api/admin/cuentas?usuario=" + encodeURIComponent(c.usuario))))]);
+  if (!d.cuentas.length) fila(tc, ["Ninguna", "", ""]);
+  const te = $("t-equipos").tBodies[0];
+  vaciar(te);
+  const equipos = d.equipos.slice().sort((a, b) => (NOMBRES_DE_EQUIPO[a.mac] || "z").localeCompare(NOMBRES_DE_EQUIPO[b.mac] || "z"));
+  for (const q of equipos) {
+    const actuales = q.grupos.map(rolDeGrupo);
+    const destinos = d.roles_equipo.filter((r) => !actuales.includes(r));   // no se ofrece el rol que ya tiene
+    const sel = document.createElement("select");
+    opciones(sel, destinos, destinos.length ? "Elegir…" : "no hay otro rol");
+    sel.disabled = !destinos.length;
+    sel.addEventListener("change", () => { if (sel.value) accionRoles(() => admin("POST", "/api/admin/equipos", { usuario: q.usuario, rol: sel.value })); });
+    fila(te, [NOMBRES_DE_EQUIPO[q.mac] || "—", (NOMBRES_DE_ACCESO[q.switch] || q.switch || "—") + " puerto " + (q.puerto || "—"), q.usuario, actuales.join(", "), sel]);
+  }
+  if (!equipos.length) fila(te, ["Ningún equipo con certificado en esta red", "", "", "", ""]);
+}
+
+function resumirServiciosDeRol() {
+  const elegidos = Array.from(document.querySelectorAll("#rol-servicios input:checked")).map((c) => c.value);
+  $("rol-elegidos").textContent = elegidos.length ? elegidos.join(", ") : "Elegir…";
+}
+
+async function accionRoles(hacer) {
+  $("rol-error").textContent = "";
+  try { await hacer(); await pintarRoles(); }
+  catch (e) { $("rol-error").textContent = e.message; }
+}
+
+$("cta-ver").addEventListener("change", () => { $("cta-clave").type = $("cta-ver").checked ? "text" : "password"; });
+$("f-rolnuevo").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  accionRoles(async () => {
+    const servicios = Array.from(document.querySelectorAll("#rol-servicios input:checked")).map((c) => c.value);
+    const acceso = Array.from(document.querySelectorAll('#f-rolnuevo input[name="acceso"]:checked')).map((c) => c.value);
+    await admin("POST", "/api/admin/roles", { nombre: $("rol-nombre").value.trim(), servicios, acceso });
+    $("f-rolnuevo").reset();
+    resumirServiciosDeRol();
+  });
+});
+$("f-cuenta").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  accionRoles(async () => {
+    await admin("POST", "/api/admin/cuentas", { usuario: $("cta-usuario").value.trim(), clave: $("cta-clave").value, rol: $("cta-rol").value });
+    $("f-cuenta").reset();
+    $("cta-clave").type = "password";
+  });
+});
+
 // ---------- ciclo ----------
 async function refrescar() {
   try {
@@ -449,6 +727,8 @@ async function refrescar() {
     else if (vista === "politicas") await pintarPoliticas();
     else if (vista === "config") await pintarConfig();
     else if (vista === "eventos") await pintarEventos();
+    else if (vista === "permisos") await pintarPermisos();
+    else if (vista === "roles") await pintarRoles();
     $("estado").textContent = "actualizado " + new Date().toLocaleTimeString();
     if (vista === "resumen" && quien) $("estado").textContent += " · " + quien;
   } catch (e) {
@@ -476,4 +756,4 @@ $("f-cmp").addEventListener("submit", (ev) => { ev.preventDefault(); compararCon
 $("fl-ant").addEventListener("click", () => { flPagina = Math.max(0, flPagina - 1); pintarFlujos(false); });
 $("fl-sig").addEventListener("click", () => { flPagina += 1; pintarFlujos(false); });
 refrescar();
-temporizador = setInterval(() => { if (!["eventos", "flujos", "politicas", "config"].includes(vista)) refrescar(); }, 5000);   // estas pantallas se actualizan al abrirlas o al filtrar: no se pierde lo que se lee ni se lee a ONOS en bucle
+temporizador = setInterval(() => { if (!["eventos", "flujos", "politicas", "config", "permisos", "roles"].includes(vista)) refrescar(); }, 5000);   // estas pantallas se actualizan al abrirlas o al filtrar: no se pierde lo que se lee ni se lee a ONOS en bucle

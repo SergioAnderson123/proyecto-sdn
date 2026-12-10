@@ -157,6 +157,24 @@ def interpretar(ruta_policy: str) -> dict:
     }
 
 
+def _roles_del_mapper(destino: str) -> None:
+    """Los roles propios y los ajustes hechos desde el panel viven en un volumen del mapper, no en policy.yaml: se piden por HTTP (PANEL_MAPPER_URL) y se dejan junto a policy.yaml para que
+    `cargar_politica` los aplique igual que el mapper. Sin la variable o sin respuesta no se añade nada (la comparación saldrá con «sobran» por esos roles)."""
+    url = os.environ.get("PANEL_MAPPER_URL", "").rstrip("/")
+    if not url:
+        return
+    try:
+        import urllib.request
+        import yaml
+        with urllib.request.urlopen(url + "/policy/propios", timeout=5) as r:
+            datos = json.loads(r.read(1_000_000).decode("utf-8"))
+        if isinstance(datos, dict) and (datos.get("roles") or datos.get("ajustes")):
+            with open(destino, "w", encoding="utf-8") as f:
+                yaml.safe_dump({"roles": datos.get("roles") or {}, "ajustes": datos.get("ajustes") or {}}, f, allow_unicode=True)
+    except Exception:      # noqa: BLE001  - sin el mapper la foto sigue siendo útil
+        pass
+
+
 def _politica(carpeta: str) -> dict:
     """Interpreta la política que corre el mapper (la copia de ctrl-1, o la de la primera réplica que la tenga); si no hay ninguna desplegada, la del repositorio."""
     for fuente in ("ctrl-1", "ctrl-2", "ctrl-3", "repo"):
@@ -169,6 +187,7 @@ def _politica(carpeta: str) -> dict:
                 if os.path.isfile(origen):
                     with open(origen, "rb") as i, open(os.path.join(tmp, nombre), "wb") as o:
                         o.write(i.read())
+            _roles_del_mapper(os.path.join(tmp, "roles.yaml"))
             try:
                 return dict(interpretar(os.path.join(tmp, "policy.yaml")), origen=fuente)
             except Exception as e:  # noqa: BLE001  - una política mal escrita no debe impedir ver los archivos
