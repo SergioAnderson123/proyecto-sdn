@@ -1,0 +1,174 @@
+# Fase E: prepara el override del slice VNRT para el reenvio proactivo por tabla 60.
+# La ejecucion por defecto es de solo lectura: muestra el YAML que se generaria.
+# No reinicia el mapper ni instala/borrar flujos. Para escribir hace falta -e escribir=true -e confirmar=true.
+#
+#   PLAYBOOK=70_fase_e.yml ./lanzar.sh
+#   PLAYBOOK=70_fase_e.yml ./lanzar.sh -e escribir=true -e confirmar=true
+#
+# El archivo existente se respalda y se preservan sus claves ajenas a trusted/reenvio/portal.
+# Si luego se requiere recargarlo en el mapper, usar el procedimiento controlado de despliegue
+# que respalda y verifica las sesiones; no hacer docker restart a mano.
+- name: Fase E - preparar override local de R2 (previsualizacion por defecto)
+  hosts: node-ctrl-2
+  become: true
+  gather_facts: false
+  vars:
+    escribir: false
+    confirmar: false
+    interfaz_server: ens4
+    ip_portal: 10.0.0.60
+    puerto_portal: 8080
+    puerto_desvio: 8083
+    dpid_borde: "of:000052ca28945241"
+    dpid_core1: "of:00007e3401ecd842"
+    dpid_core2: "of:000076f83813d34e"
+    dpid_acc1: "of:0000e6925d87354b"
+    dpid_acc2: "of:0000766a0c84c741"
+  tasks:
+    - name: Confirmar que ONOS y el mapper existen
+      ansible.builtin.command:
+        argv: [docker, inspect, policy_mapper]
+      changed_when: false
+
+    - name: Encontrar la carpeta montada como /r2_policy en el mapper
+      ansible.builtin.shell:
+        cmd: >-
+          docker inspect policy_mapper | python3 -c
+          'import json,sys; m=next((x for x in json.load(sys.stdin)[0]["Mounts"] if x["Destination"] == "/r2_policy"), None); print((m["Source"] + "|" + str(m["RW"]).lower()) if m else "|")'
+      register: montaje
+      changed_when: false
+
+    - name: Separar ruta y permiso de escritura del montaje
+      ansible.builtin.set_fact:
+        politica_dir: "{{ montaje.stdout.split('|')[0] | trim }}"
+        montaje_rw: "{{ montaje.stdout.split('|')[1] | default('false') | trim | bool }}"
+
+    - name: Verificar que el montaje contiene la política versionada
+      ansible.builtin.stat:
+        path: "{{ politica_dir }}/policy.yaml"
+      register: policy_base
+
+    - name: Detenerse si el mapper no monta el overlay esperado
+      ansible.builtin.assert:
+        that:
+          - politica_dir | length > 0
+          - policy_base.stat.exists | default(false)
+        fail_msg: "No pude identificar policy.yaml dentro del montaje /r2_policy de policy_mapper; no se escribio ningun archivo."
+        quiet: true
+
+    - name: Leer la política base para conservar grupos y opciones del portal
+      ansible.builtin.slurp:
+        src: "{{ politica_dir }}/policy.yaml"
+      register: policy_base_leida
+
+    - name: Leer la MAC real del server conectado a core-1
+      ansible.builtin.command:
+        argv: [cat, "/sys/class/net/{{ interfaz_server }}/address"]
+      delegate_to: server
+      become: true
+      register: mac_server
+      changed_when: false
+
+    - name: Validar la MAC leida
+      ansible.builtin.assert:
+        that:
+          - mac_server.stdout | trim is match('^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')
+        fail_msg: "No se obtuvo una MAC valida del server/{{ interfaz_server}}."
+        quiet: true
+
+    - name: Consultar el estado del override actual
+      ansible.builtin.stat:
+        path: "{{ politica_dir }}/policy.local.yaml"
+      register: override_actual
+
+    - name: Leer override existente para preservar sus otras claves
+      ansible.builtin.slurp:
+        src: "{{ politica_dir }}/policy.local.yaml"
+      register: override_leido
+      when: override_actual.stat.exists
+
+    - name: Construir los valores operativos del portal
+      ansible.builtin.set_fact:
+        politica_base_data: "{{ policy_base_leida.content | b64decode | from_yaml }}"
+        portal_operativo:
+          ip: "{{ ip_portal }}"
+          mac: "{{ mac_server.stdout | trim | lower }}"
+          puerto: "{{ puerto_portal }}"
+          switches: ["{{ dpid_acc1 }}", "{{ dpid_acc2 }}"]
+          desvios:
+            - ip: 10.0.0.40
+              mac: "{{ mac_server.stdout | trim | lower }}"
+              tcp: 8003
+              puerto_portal: "{{ puerto_desvio }}"
+
+    - name: Construir el bloque de fase E sin reemplazar otras claves locales
+      ansible.builtin.set_fact:
+        override_previo: "{{ ((override_leido.content | b64decode | from_yaml) or {}) if override_actual.stat.exists else {} }}"
+        override_fase_e:
+          trusted:
+            "of:000052ca28945241": [2, 3]
+            "of:00007e3401ecd842": all
+            "of:000076f83813d34e": all
+            "of:0000e6925d87354b": [2, 3]
+            "of:0000766a0c84c741": [2, 3]
+          reenvio: "core-1,core-2,borde,acc-1,acc-2"
+
+    - name: Asegurar que el override previo sea un mapa YAML antes de preservarlo
+      ansible.builtin.assert:
+        that:
+          - override_previo is mapping
+          - politica_base_data is mapping
+          - (override_previo.get('portal', {}) or {}) is mapping
+          - (politica_base_data.get('portal', {}) or {}) is mapping
+        fail_msg: "policy.local.yaml no contiene un objeto YAML. No se escribio nada; revisa el archivo manualmente."
+        quiet: true
+
+    - name: Combinar el portal base, las opciones locales y los valores operativos detectados
+      ansible.builtin.set_fact:
+        portal_final: "{{ (politica_base_data.get('portal', {}) | combine(override_previo.get('portal', {}) or {}, recursive=false)) | combine(portal_operativo, recursive=false) }}"
+
+    - name: Añadir el portal completo al override de fase E
+      ansible.builtin.set_fact:
+        override_fase_e: "{{ override_fase_e | combine({'portal': portal_final}, recursive=false) }}"
+
+    - name: Generar override combinado
+      ansible.builtin.set_fact:
+        override_nuevo: "{{ override_previo | combine(override_fase_e, recursive=false) }}"
+
+    - name: Mostrar el override propuesto (no se escribe por defecto)
+      ansible.builtin.debug:
+        msg:
+          - "Archivo: {{ politica_dir }}/policy.local.yaml"
+          - "Montaje RO del contenedor: {{ not montaje_rw }} (la escritura se hace sobre el archivo host)"
+          - "Contenido propuesto:"
+          - "{{ override_nuevo | to_nice_yaml(indent=2) }}"
+
+    - name: Exigir confirmacion explicita antes de escribir
+      ansible.builtin.assert:
+        that:
+          - confirmar | bool
+        fail_msg: "Escritura detenida. Se requiere -e escribir=true -e confirmar=true."
+        quiet: true
+      when: escribir | bool
+
+    - name: Guardar respaldo del override actual
+      ansible.builtin.copy:
+        src: "{{ politica_dir }}/policy.local.yaml"
+        dest: "{{ politica_dir }}/policy.local.yaml.backup-{{ lookup('pipe', 'date -u +%Y%m%dT%H%M%SZ') }}"
+        remote_src: true
+        mode: "0600"
+      when: (escribir | bool) and override_actual.stat.exists
+
+    - name: Escribir el override actualizado
+      ansible.builtin.copy:
+        dest: "{{ politica_dir }}/policy.local.yaml"
+        content: "{{ override_nuevo | to_nice_yaml(indent=2) }}"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+      when: escribir | bool
+
+    - name: Indicar el siguiente paso sin reiniciar servicios
+      ansible.builtin.debug:
+        msg: "Override escrito con respaldo. policy_mapper sigue sin reiniciarse; para aplicarlo, usa el procedimiento de despliegue con respaldo/verificacion de sesiones."
+      when: escribir | bool

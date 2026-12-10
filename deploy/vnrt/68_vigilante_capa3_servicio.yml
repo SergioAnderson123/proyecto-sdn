@@ -1,0 +1,139 @@
+# SERVICIO del vigilante en MODO CAPA 3 (instancia unica en node-ctrl-2), en una unidad aparte `vigilante-capa3`. Complementa a 65_vigilante.yml (el L2, que no se toca).
+#   PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh                       # instala y arranca en modo SOLO AVISAR (no cambia ningun flujo)
+#   PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh -e aplicar=true       # APLICA en la tabla 60: SOLO durante la conmutacion (docs/PLAN_CONMUTACION_CAPA3.md), con el vigilante L2 ya parado
+#   PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh -e accion=parar       # para y deshabilita el servicio en node-ctrl-2
+#   PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh -e aplicar=true -e estable_caida= -e min_intervalo_caida= -e intervalo=   # (valores vacios) vuelve al comportamiento de antes: corte de ~18 s ante la caida de un cable. Por defecto ya van estable_caida=2, min_intervalo_caida=10 e intervalo=2 (corte ~3 s); una subida sigue esperando `estable`
+#   PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh -e aplicar=true -e olvidar_host=   # (vacio) el vigilante vuelve a NO olvidar nunca a un host que ONOS deja de listar (por defecto 900 s); un host ausente cuya IP reclama otro listado se olvida siempre (docs/DISENO_CAPA3.md, V9 ter)
+#   PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh -e aplicar=true -e estable=5   # cambia la espera de estabilidad (s; por defecto 15) y el intervalo minimo entre cambios (-e min_intervalo=60)
+#   PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh -e quitar_aplicar=true       # vuelve a SOLO AVISAR (si no, repetir el 68 sin aplicar=true se niega cuando el servicio ya aplica)
+# Solo avisando es inocuo: lee ONOS y escribe en el registro lo que cambiaria (journalctl -u vigilante-capa3 -f). Modo solo avisar no cambia flujos. Para aplicar, el playbook comprueba que el servicio L2 no tenga --aplicar. No hay failover: ONOS corre solo en ctrl-2.
+- name: Vigilante en modo capa 3 como servicio (instancia unica en node-ctrl-2)
+  hosts: node-ctrl-2
+  become: true
+  gather_facts: false
+  vars:
+    accion: instalar                 # instalar | parar
+    puerto_salud: 8098
+    aplicar: false
+    quitar_aplicar: false
+    estable: 15                      # segundos que debe durar una diferencia antes de actuar (corte ante una caida de cable = esto + ~2 s; ver DISENO_CAPA3 V9)
+    min_intervalo: 60                # segundos minimos entre dos cambios (acota el vaiven ante un cable inestable)
+    estable_caida: 2                 # espera (s) cuando el cambio viene de una CAIDA de cable o de switch (lo que lo usaba ya no funciona); vacio = la misma que estable. Medido el 22-nov: corte de ~3 s (con 15 eran ~18 s)
+    min_intervalo_caida: 10          # intervalo minimo (s) entre cambios tras una caida; vacio = el mismo que min_intervalo
+    intervalo: 2                     # segundos entre consultas a ONOS (el programa usa 5 si va vacio). Menos = detecta antes y carga mas a ONOS
+    olvidar_host: 900                # segundos sin aparecer en ONOS tras los que se OLVIDA un host y se retiran sus reglas /32 (vacio o 0 = nunca). Aparte, un host ausente cuya IP pasa a otro host listado se olvida siempre
+    nucleo: "core-1,core-2,borde"
+    carpeta_codigo: "{{ playbook_dir }}/../../overlays/r2-policy"
+    destino: /opt/vigilante
+    config: /etc/vigilante
+    nodos_onos: "http://127.0.0.1:8181"
+    archivos: [caminos.py, capa3.py, flujos_proactivos.py, plan_arboles.py, puertos.py, recalculo.py, hosts_fijos.py, onos_multi.py, instalar_proactivo.py, vista_previa.py, vigilante.py]
+  tasks:
+    - name: Parar y deshabilitar el servicio
+      ansible.builtin.systemd:
+        name: vigilante-capa3
+        state: stopped
+        enabled: false
+      when: accion == 'parar'
+      failed_when: false
+
+    - name: Mirar si el servicio actual ya APLICA
+      ansible.builtin.shell: "grep -c -- '--aplicar' /etc/systemd/system/vigilante-capa3.service 2>/dev/null || true"
+      register: actual
+      changed_when: false
+      when: accion == 'instalar'
+
+    - name: No pasar de APLICAR a solo avisar por descuido
+      ansible.builtin.assert:
+        that: (actual.stdout | trim | int == 0) or (aplicar | bool) or (quitar_aplicar | bool)
+        fail_msg: "El servicio actual APLICA cambios en produccion. Para cambiar parametros repetir con -e aplicar=true; para volver a solo avisar, -e quitar_aplicar=true."
+        quiet: true
+      when: accion == 'instalar'
+
+    - name: Comprobar si el vigilante L2 aplica cambios
+      ansible.builtin.shell: "grep -q -- '--aplicar' /etc/systemd/system/vigilante.service"
+      register: l2_aplica
+      changed_when: false
+      failed_when: false
+      when: accion == 'instalar' and (aplicar | bool)
+
+    - name: Evitar dos vigilantes aplicando flujos a la vez
+      ansible.builtin.assert:
+        that: l2_aplica.rc != 0
+        fail_msg: "El servicio vigilante (L2) está configurado con --aplicar. Deténlo o pásalo a solo aviso antes de aplicar capa 3."
+        quiet: true
+      when: accion == 'instalar' and (aplicar | bool)
+
+    - name: Preparar las carpetas
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: ["{{ destino }}", "{{ config }}"]
+      when: accion == 'instalar'
+
+    - name: Copiar el codigo (el mismo que usa el servicio L2; capa3.py incluido)
+      ansible.builtin.copy:
+        src: "{{ carpeta_codigo }}/{{ item }}"
+        dest: "{{ destino }}/{{ item }}"
+        mode: "0644"
+      loop: "{{ archivos }}"
+      register: codigo
+      when: accion == 'instalar'
+
+    - name: Copiar el plan de subredes y los hosts fijos con IP del plan A
+      ansible.builtin.copy:
+        src: "{{ item.origen }}"
+        dest: "{{ config }}/{{ item.destino }}"
+        mode: "0644"
+      loop:
+        - {origen: "{{ carpeta_codigo }}/planes/vnrt_topologia14.json", destino: plan_capa3.json}
+        - {origen: "{{ carpeta_codigo }}/planes/hosts_fijos_capa3.json", destino: hosts_fijos_capa3.json}
+      register: planes
+      when: accion == 'instalar'
+
+    - name: Servicio systemd (vigilante-capa3)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/vigilante-capa3.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Vigilante de la topologia en modo capa 3 (subredes)
+          After=network-online.target docker.service
+
+          [Service]
+          WorkingDirectory={{ destino }}
+          ExecStart=/usr/bin/python3 {{ destino }}/vigilante.py --subredes {{ config }}/plan_capa3.json --nucleo {{ nucleo }} --hosts-fijos {{ config }}/hosts_fijos_capa3.json --onos {{ nodos_onos }} --salud-puerto {{ puerto_salud }} --estable {{ estable }} --min-intervalo {{ min_intervalo }}{{ (' --estable-caida ' ~ estable_caida) if estable_caida | string | length > 0 else '' }}{{ (' --min-intervalo-caida ' ~ min_intervalo_caida) if min_intervalo_caida | string | length > 0 else '' }}{{ (' --intervalo ' ~ intervalo) if intervalo | string | length > 0 else '' }}{{ (' --olvidar-host ' ~ olvidar_host) if olvidar_host | string | length > 0 else '' }} --interruptor {{ config }}/desactivar{{ ' --aplicar' if (aplicar | bool) else '' }}
+          Restart=always
+          RestartSec=5
+
+          [Install]
+          WantedBy=multi-user.target
+      register: unidad
+      when: accion == 'instalar'
+
+    - name: Arrancar el servicio (se reinicia si cambio el codigo, el plan o la configuracion)
+      ansible.builtin.systemd:
+        name: vigilante-capa3
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if ((codigo is defined and codigo.changed) or (planes is defined and planes.changed) or unidad.changed) else 'started' }}"
+      when: accion == 'instalar'
+
+    - name: Esperar unos segundos y mirar el registro
+      ansible.builtin.shell: "sleep 8; systemctl is-active vigilante-capa3; journalctl -u vigilante-capa3 -n 8 --no-pager | cut -c1-220"
+      register: registro
+      changed_when: false
+      when: accion == 'instalar'
+
+    - name: Estado
+      ansible.builtin.debug:
+        var: registro.stdout_lines
+      when: accion == 'instalar'
+
+    - name: El servicio debe estar activo
+      ansible.builtin.assert:
+        that: "registro.stdout_lines[0] == 'active'"
+        fail_msg: "vigilante-capa3 no arranco: journalctl -u vigilante-capa3 -n 30 en node-ctrl-2"
+        quiet: true
+      when: accion == 'instalar'

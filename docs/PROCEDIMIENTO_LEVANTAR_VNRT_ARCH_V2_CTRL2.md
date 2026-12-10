@@ -51,11 +51,12 @@ PLAYBOOK=90_meters_app.yml ./lanzar.sh -e accion=instalar -e confirmar=true -e s
   ```
   Comprobación: la app tiene 2 flujos `ADDED` (`/onos/v1/flows/application/org.campus.dhcp`). Prueba: bajar `ens4` de h2 → a los ~3 min el mapper recibe `POST /sessions/ausente` (200) y cierra la sesión.
 
-## 4. Vigilante (capa 3, un solo nodo, principal, aplicando)
+## 4. Vigilante (capa 3, un solo nodo)
 ```bash
-PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh --limit node-ctrl-2 -e rol=principal -e nodos_onos=http://localhost:8181 -e aplicar=true
+PLAYBOOK=68_vigilante_capa3_servicio.yml ./lanzar.sh --limit node-ctrl-2
 ```
-- Si la unidad previa aplicaba, primero en modo avisar: `... -e quitar_aplicar=true`, revisar el registro (`journalctl -u vigilante-capa3`) y luego `-e aplicar=true`.
+- El comando instala/arranca en modo **solo avisar**; no aplica cambios de flujos. Para que gestione la tabla 60, primero verificar que `vigilante` (L2) no tenga `--aplicar`; luego ejecutar con `-e aplicar=true`.
+- `70_fase_e.yml` muestra por defecto una previsualización del `policy.local.yaml`; solo escribe respaldo y archivo con `-e escribir=true -e confirmar=true`. No reinicia el mapper.
 - **Nunca dos vigilantes aplicando.** El L2 (`vigilante.service`) debe estar parado y deshabilitado (`sudo systemctl disable --now vigilante`).
 - Freno: `touch /etc/vigilante/desactivar`. Retroceso a L2: `sudo systemctl disable --now vigilante-capa3; sudo systemctl enable --now vigilante`.
 
@@ -134,8 +135,8 @@ Detalle, rutas, protecciones, comprobaciones y trampas en **`docs/PANEL_ROLES_PE
 | Flujos con `NORMAL` | ninguno |
 | Alumno (h2, `alumno02`): `nc -zv -w 3 -s 10.0.2.100 10.0.0.40 8001` / `10.0.0.50 8101` | `succeeded` / `timed out` |
 | Docente (h1 con `alumno01`, ascendido en el portal con `profesor01`): `10.0.0.40:8001`, `10.0.0.50:8101`, `10.0.0.50:8102` | `succeeded`, `succeeded`, `timed out` |
-| Corte de cable (`80_caida_cable.yml -e accion=caida -e sw=acc-1 -e puerto=2 -e confirmar=true $OJO -e srv_ip=10.0.0.40 -e srv_puerto=8001 -e host_vigilante=node-ctrl-2`; usa un servicio permitido al alumno de h1) | ~2 s sin servicio; sin corte al volver a subir |
-| Diagnóstico `95_diagnostico_lazos.yml $OJO` | «Sin tormenta», 0 flujos con `NORMAL` |
+| Corte de cable (`PLAYBOOK=80_caida_cable.yml ./lanzar.sh -e accion=caida -e sw=acc-1 -e puerto=2 -e confirmar=true`; solo tras revisar el enlace redundante y con sesión activa) | ~2 s sin servicio; el playbook siempre vuelve a subir la interfaz |
+| Diagnóstico `PLAYBOOK=95_diagnostico_lazos.yml ./lanzar.sh` | «Sin tormenta», 0 flujos con `NORMAL` |
 | Portal: 6 intentos con clave mala (con `PORTAL_TOKEN` definido, la petición debe llevar `X-Portal-Token`; sin ella responde `403`) | 5 × `401`, luego `429` |
 | `POST /sessions/ausente` sin clave | `403` |
 
