@@ -14,3 +14,14 @@ trusted:
 # Reenvio proactivo (tabla 60) en los cinco switches. Tras cambiar esto hay que BORRAR los flujos viejos de R2 con NORMAL y lanzar POST /policy/sync
 # (ONOS conserva el mismo id cuando solo cambia el tratamiento); ver docs/ESTADO_VNRT_ARCH_V2_L3_2026-12-07.md.
 reenvio: core-1,core-2,borde,acc-1,acc-2
+
+# Portal real del VNRT (servidor conectado al core). El servicio r1-portal atiende
+# HTTPS 8443 y el desvío del portal universitario por 8083 en 10.0.0.10.
+# Ajusta IP/MAC y los DPID si cambia el host o la topología.
+portal:
+  ip: 10.0.0.10
+  mac: "fa:16:3e:92:d3:e6"
+  puerto: 8443
+  switches: ["of:0000e6925d87354b", "of:0000766a0c84c741"]
+  desvios:
+    - {ip: 10.0.0.40, mac: "fa:16:3e:92:d3:e6", tcp: 8003, puerto_portal: 8083}
