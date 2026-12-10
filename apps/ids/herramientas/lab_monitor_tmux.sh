@@ -35,6 +35,7 @@ SW_ACC_1="${SW_ACC_1:-192.168.201.12}"
 SW_ACC_2="${SW_ACC_2:-192.168.201.11}"
 H1_PROFESOR="${H1_PROFESOR:-192.168.201.21}"
 H2_ALUMNO="${H2_ALUMNO:-192.168.201.22}"
+ONOS_URL="${ONOS_URL:-http://192.168.201.2:8181/onos/v1}"   # ONOS no corre en switch-borde: infra/ids/.env es de los sensores, no se usa aquí
 SESION="r5-lab"
 
 ALERTAS_SCRIPT="apps/ids/herramientas/alertas_filtradas.sh"
@@ -89,9 +90,9 @@ tmux send-keys -t "$SESION:switches" "PRIORIDAD_DROP=$PRIORIDAD_DROP BRIDGE=$BRI
 
 # ---------------------------------------------------------------- ventana 2: ARP / L2
 tmux new-window -t "$SESION" -n arp-l2
-tmux send-keys -t "$SESION:arp-l2.0" "echo '--- DETECTOR ARP SPOOFING (local, no requiere SSH extra) ---'; set -a; . infra/ids/.env 2>/dev/null || true; set +a; python3 $ARP_DETECTOR" C-m
+tmux send-keys -t "$SESION:arp-l2.0" "echo '--- DETECTOR ARP SPOOFING (local, no requiere SSH extra) ---'; ONOS_URL=$ONOS_URL python3 $ARP_DETECTOR" C-m
 tmux split-window -h -t "$SESION:arp-l2"
-tmux send-keys -t "$SESION:arp-l2.1" "set -a; . infra/ids/.env 2>/dev/null || true; set +a; bash $ARP_HOSTS" C-m
+tmux send-keys -t "$SESION:arp-l2.1" "ONOS_URL=$ONOS_URL bash $ARP_HOSTS" C-m
 tmux select-layout -t "$SESION:arp-l2" even-horizontal
 
 # ---------------------------------------------------------------- ventana 3: R4 (DDoS intranet)
