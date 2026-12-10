@@ -25,6 +25,7 @@ if ! command -v tmux >/dev/null 2>&1; then
 fi
 
 tmux kill-session -t "$SESION" 2>/dev/null || true
+tmux set -g mouse on   # permite cambiar de panel con un clic (si no, hay que usar Ctrl+B + flecha)
 
 # Panel 0 (arriba-izq): atacante, listo para pegar el comando de ataque acotado
 tmux new-session -d -s "$SESION" -n lab
