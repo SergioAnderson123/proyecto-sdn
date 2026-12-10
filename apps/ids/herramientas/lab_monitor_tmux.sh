@@ -14,8 +14,9 @@
 #   4 sensores  - salud de node-sec-1 y node-sec-2 (docker ps)
 #   5 integrador - logs del integrador en los dos sensores lado a lado (alerta -> bloqueo -> ONOS -> OVS)
 #
-# vm-atacante vive en la red externa (203.0.113.0/24): NO es alcanzable desde switch-borde (confirmado con
-# `nmap -sn 192.168.201.0/24`, no aparece ahí). El ataque se lanza en OTRA terminal, desde tu PC: ssh vm-atacante
+# vm-atacante vive en la red externa (203.0.113.0/24), no en la de administracion (192.168.201.0/24, donde
+# `nmap -sn` no la muestra). switch-borde SI la alcanza por su interfaz externa: el ataque se lanza en OTRA
+# terminal, como segundo salto desde switch-borde: ssh ubuntu@203.0.113.103
 #
 # Las alertas de Suricata se muestran filtradas con jq (timestamp/origen/destino/firma/severidad) en vez
 # del JSON crudo completo. Si switch-borde no tiene jq, alertas_filtradas.sh cae a JSON crudo solo (avisa aquí

@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Banner informativo del panel "atacante": vm-atacante no es alcanzable desde switch-borde (red externa,
-# 203.0.113.0/24), así que este panel NO intenta SSH. El ataque se lanza en otra terminal, desde tu PC.
+# Banner informativo del panel "atacante": switch-borde SI alcanza vm-atacante (tiene una interfaz hacia la
+# red externa 203.0.113.0/24, aparte de la de administracion 192.168.201.0/24 que usan los demas paneles),
+# pero este panel NO intenta SSH solo para no competir con la terminal donde lanzas el ataque a mano.
 set -euo pipefail
 cat <<'EOF'
 =====================================
        VM-ATACANTE — R5
 =====================================
 IP:        203.0.113.103
-Interfaz:  ens4 (red externa, fuera del alcance de switch-borde)
+Interfaz:  ens4 (red externa)
 
 Este panel NO se conecta por SSH: lanza el ataque en OTRA terminal,
-desde tu PC:
+desde switch-borde (segundo salto, con tu usuario ubuntu):
 
-    ssh vm-atacante
+    ssh ubuntu@203.0.113.103
 
 Ejemplos (siempre acotados con timeout, nunca --flood sin límite):
   ICMP:     timeout 30 hping3 -1 --flood -d 1400 203.0.113.101
