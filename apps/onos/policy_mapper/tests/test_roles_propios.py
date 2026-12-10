@@ -11,6 +11,7 @@ ldap3 = pytest.importorskip("ldap3")
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(AQUI))
 sys.path.insert(0, AQUI)
+import eventos  # noqa: E402
 import ldap_admin  # noqa: E402
 import policy_mapper as pm  # noqa: E402
 import policy_tables  # noqa: E402
@@ -147,6 +148,21 @@ def test_un_equipo_asignado_entra_por_802_1x_con_el_rol_propio(panel, monkeypatc
     r = _webhook(panel, "alumno02@example.org", "")                # RADIUS no nombra ningún rol
     assert r.status_code == 200, r.text
     assert r.json()["Tunnel-Private-Group-Id"] == str(tabla) and session_store.get_by_mac(MAC).rol == "Laboratorio"
+
+
+def test_la_admision_deja_en_events_que_servicios_puede_y_no_puede_alcanzar_el_rol(panel, monkeypatch):
+    """R2: trazabilidad identidad -> servicios (no solo "admitido": qué puede y qué no puede alcanzar ese rol)."""
+    _crear_rol(panel, servicios=("virtual_library", "print_server"))   # "laboratorio" en policy.yaml trae mas servicios por defecto
+    monkeypatch.setattr(pm.portal_auth, "grupos_de", lambda u: ["rol_laboratorio"] if u == "alumno02" else [])
+    _onos_con(monkeypatch, "alumno02@example.org")
+    r = _webhook(panel, "alumno02@example.org", "")
+    assert r.status_code == 200, r.text
+
+    ev = eventos.listar()[0]
+    assert ev["tipo"] == "acceso_servicios" and ev["usuario"] == "alumno02@example.org" and ev["rol"] == "Laboratorio"
+    permitidos = policy_tables.servicios_permitidos(pm.POLITICA, "laboratorio")
+    for servicio, ok in permitidos.items():
+        assert (servicio in ev["detalle"].split("permitidos: ")[1].split(" | ")[0]) == ok
 
 
 def test_las_rutas_exigen_token(panel):

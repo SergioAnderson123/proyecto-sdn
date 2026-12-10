@@ -943,6 +943,21 @@ async def auth_webhook(
         return await _procesar_webhook(identidad_ldap, mac_esperada, mac_fisica, dpid, port, x_rol_ldap, x_dpid_ldap, x_port_ldap)
 
 
+def _registrar_acceso_servicios(identidad_ldap: str, mac: str, dpid: str, port: str, rol_nombre: str, vlan: int) -> None:
+    """Trazabilidad R2 (identidad -> servicios): además del 'admitido' (acceso a la red), deja en /events qué
+    servicios críticos puede y no puede alcanzar este rol, ya que los contadores OpenFlow de la tabla de rol no
+    distinguen usuario ni servicio por sí solos. No reemplaza esos contadores: los complementa con la decisión."""
+    rol_clave = policy_tables.rol_de_vlan(POLITICA, vlan)   # rol_nombre es el nombre de display (p.ej. "Laboratorio"); la clave de policy.yaml es en minúsculas
+    if rol_clave is None:
+        return
+    matriz = POLITICA["roles"][rol_clave]["matriz"]
+    permitidos = policy_tables.servicios_permitidos(POLITICA, matriz)
+    otorgados = sorted(s for s, ok in permitidos.items() if ok)
+    denegados = sorted(s for s, ok in permitidos.items() if not ok)
+    detalle = f"permitidos: {', '.join(otorgados) or '(ninguno)'} | denegados: {', '.join(denegados) or '(ninguno)'}"
+    eventos.registrar("acceso_servicios", identidad_ldap, mac, dpid, port, detalle, rol_nombre, vlan)
+
+
 async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: str, dpid: str, port: str,
                             x_rol_ldap: str, x_dpid_ldap: str, x_port_ldap: str) -> dict:
     """El resto de la política (validación de MAC, sesión duplicada, ubicación y asignación de rol), ya con una
@@ -1061,6 +1076,7 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
         f"  [V] APROBADO: {identidad_ldap} asignado a VLAN {vlan_final} (Tabla {vlan_final})"
     )
     eventos.registrar("admitido", identidad_ldap, mac_fisica, dpid, port, f"VLAN {vlan_final}, tabla {vlan_final}", rol_nombre, vlan_final)
+    _registrar_acceso_servicios(identidad_ldap, mac_fisica, dpid, port, rol_nombre, vlan_final)
 
     return {
         "Tunnel-Type": "VLAN",

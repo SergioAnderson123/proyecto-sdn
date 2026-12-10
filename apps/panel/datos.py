@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from typing import Dict, Iterable, List, Optional
 
-TIPOS_EVENTO = ("admitido", "rechazado", "conflicto", "logout", "revocado")
+TIPOS_EVENTO = ("admitido", "rechazado", "conflicto", "logout", "revocado", "acceso_servicios")
 VIGILANTE_BIEN = "sin cambios"
 VIGILANTE_EDAD_MAX_S = 30
 _MAC = re.compile(r"^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$", re.I)
