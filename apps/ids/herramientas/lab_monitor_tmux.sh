@@ -118,8 +118,13 @@ tmux select-layout -t "$SESION:switches" tiled
 # ARP_CONFIABLES: los gateways virtuales (misma MAC en ambas subredes) nunca generan trafico propio, asi que
 # ONOS no los "aprende" solos - sin esto, la primera suplantacion se veria como "IP nueva, sin baseline".
 ARP_CONFIABLES_DEFAULT="10.0.1.254=02:00:5e:00:00:fe,10.0.2.254=02:00:5e:00:00:fe"
+# El detector tiene que correr EN el sensor (no en switch-borde): su inyeccion de alerta hace
+# 'docker exec r5-suricata' local al proceso, y ese contenedor vive en node-sec-1/2, no aqui.
+# 'sudo -v' primero cachea el password en esta misma sesion/tty: el docker exec interno del script llega
+# con stdin ya ocupado (envia la alerta por pipe), asi que no podria pedir el password el solo.
+REPO_SENSOR="proyecto-sdn"
 tmux new-window -t "$SESION" -n arp-l2
-tmux send-keys -t "$SESION:arp-l2.0" "echo '--- DETECTOR ARP SPOOFING (local, no requiere SSH extra) ---'; ONOS_URL=$ONOS_URL ARP_CONFIABLES='${ARP_CONFIABLES:-$ARP_CONFIABLES_DEFAULT}' python3 $ARP_DETECTOR" C-m
+tmux send-keys -t "$SESION:arp-l2.0" "echo '--- DETECTOR ARP SPOOFING (en $SENSOR1) ---'; ${SSH[*]} $SENSOR1 \"cd ~/$REPO_SENSOR && sudo -v && ONOS_URL=$ONOS_URL ARP_CONFIABLES='${ARP_CONFIABLES:-$ARP_CONFIABLES_DEFAULT}' python3 $ARP_DETECTOR\"" C-m
 tmux split-window -h -t "$SESION:arp-l2"
 tmux send-keys -t "$SESION:arp-l2.1" "ONOS_URL=$ONOS_URL bash $ARP_HOSTS" C-m
 tmux select-layout -t "$SESION:arp-l2" even-horizontal
