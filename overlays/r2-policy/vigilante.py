@@ -44,7 +44,7 @@ from onos_multi import OnosCluster, ONOSNoDisponible
 from plan_arboles import NOMBRES, PREFERIDOS
 from vista_previa import hosts_de_onos
 
-NODOS_POR_DEFECTO = ["http://192.168.201.1:8181", "http://192.168.201.2:8181", "http://192.168.201.3:8181"]     # primero node-ctrl-1
+NODOS_POR_DEFECTO = ["http://192.168.201.2:8181"]     # ctrl-2 único en esta rama (sin clúster); el playbook 65_vigilante.yml siempre pasa --onos explícito
 
 
 def _nombre(d):

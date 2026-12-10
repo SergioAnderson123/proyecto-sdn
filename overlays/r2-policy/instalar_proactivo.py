@@ -29,7 +29,7 @@ from plan_arboles import NOMBRES, PREFERIDOS
 from vista_previa import hosts_de_onos, puertos_acceso_de
 
 APP_ID = "r2.proactivo"
-PRIO_ARP_TABLA0 = 40003          # sobre la sesión (40001) y el portal (40002); bajo el DHCP (40500). Ver R5/deploy/prioridades.yaml
+PRIO_ARP_TABLA0 = 40003          # sobre la sesión (40001) y el portal (40002); bajo el DHCP (40500). Ver overlays/prioridades.yaml
 
 
 # Puertos de la RED DE MONITOREO (sensores node-sec-1/2): reciben solo la copia del espejo de R5, nunca difusión de la red de datos.

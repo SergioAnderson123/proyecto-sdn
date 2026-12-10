@@ -22,7 +22,7 @@ CAMPOS = {
 }
 TIPOS_ACCION = ("salida", "goto", "meter", "descarte", "controlador", "modifica", "extension")
 
-# (tabla o None = cualquiera, prioridad, explicación). Fuente: R5/deploy/prioridades.yaml, policy_tables.py, capa3.py y flujos_proactivos.py (una prueba comprueba que no falte ninguna prioridad del yaml).
+# (tabla o None = cualquiera, prioridad, explicación). Fuente: overlays/prioridades.yaml, policy_tables.py, capa3.py y flujos_proactivos.py (una prueba comprueba que no falte ninguna prioridad del yaml).
 CATALOGO: List[Tuple[Optional[int], int, str]] = [
     (0, 50010, "EAPOL por puerto de acceso, con medidor (20 pps), al controlador (campus-meters)"),
     (0, 50000, "EAPOL de un puerto con sesión al controlador (Policy Mapper, R1)"),

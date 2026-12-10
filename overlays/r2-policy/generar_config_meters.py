@@ -14,7 +14,7 @@ import sys
 import capa3 as l3
 from plan_arboles import NOMBRES
 
-CLASES = {"eapol": (20, 20, 50010), "dhcp": (10, 10, 40510)}     # rate (pps), rafaga, prioridad; las prioridades estan en R5/deploy/prioridades.yaml
+CLASES = {"eapol": (20, 20, 50010), "dhcp": (10, 10, 40510)}     # rate (pps), rafaga, prioridad; las prioridades estan en overlays/prioridades.yaml
 
 
 def construir(plan: l3.Plan, solo=None, clases=None, valores: dict = None) -> dict:

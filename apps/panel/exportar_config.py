@@ -2,7 +2,7 @@
 """exportar_config.py: foto de la CONFIGURACIÓN ESTÁTICA de la red para el panel (docs/DISENO_PANEL_ADMIN.md §12). Se ejecuta en el borde (que tiene PyYAML por Ansible), NO en el panel: así el panel
 sigue usando solo la biblioteca estándar y no necesita leer YAML.
 
-Entrada: una carpeta con una subcarpeta por FUENTE (`repo`, `ctrl-1`, `ctrl-2`, `ctrl-3`) y, dentro, cada archivo con su nombre lógico (lo deja `R1/deploy/topologia14/panel_config.yml`).
+Entrada: una carpeta con una subcarpeta por FUENTE (`repo`, `ctrl-1`, `ctrl-2`, `ctrl-3`) y, dentro, cada archivo con su nombre lógico (lo deja `deploy/vnrt/panel_config.yml`).
 Salida: un JSON con
   - `archivos`: por cada archivo fijo (policy.yaml, policy.local.yaml, plan de subredes, hosts estáticos, unidad del vigilante, prioridades), sus copias (qué fuente la tiene, huella y tamaño),
     si son iguales o DIVERGEN entre sí (por ejemplo, el repositorio frente a lo desplegado en cada réplica) y el diff;
