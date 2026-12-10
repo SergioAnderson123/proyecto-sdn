@@ -70,18 +70,20 @@ class SessionManager:
         os.chmod(directory, 0o700)
         fd, temporary = tempfile.mkstemp(prefix=".sessions-", dir=directory, text=True)
         try:
-            os.fchmod(fd, 0o600)
+            if hasattr(os, "fchmod"):           # POSIX; en Windows (solo desarrollo) no existe y los permisos de archivo no aplican igual
+                os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(self.snapshot(), f, separators=(",", ":"))
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temporary, self._state_path)
             os.chmod(self._state_path, 0o600)
-            directory_fd = os.open(directory, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
+            if hasattr(os, "O_RDONLY") and os.name == "posix":   # fsync del directorio: durabilidad del rename, truco solo de POSIX
+                directory_fd = os.open(directory, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
@@ -91,9 +93,10 @@ class SessionManager:
             raise RuntimeError("SESSION_STATE_FILE no configurado")
         if os.path.islink(self._state_path):
             raise ValueError("El respaldo de sesiones no puede ser un enlace simbólico")
-        mode = stat.S_IMODE(os.stat(self._state_path).st_mode)
-        if mode & 0o077:
-            raise PermissionError("El respaldo de sesiones debe tener permisos 0600")
+        if os.name == "posix":    # en Windows (solo desarrollo) no hay permisos POSIX que comprobar
+            mode = stat.S_IMODE(os.stat(self._state_path).st_mode)
+            if mode & 0o077:
+                raise PermissionError("El respaldo de sesiones debe tener permisos 0600")
         with open(self._state_path, encoding="utf-8") as f:
             data = json.load(f)
         if data.get("version") != 1 or not isinstance(data.get("sessions"), list):

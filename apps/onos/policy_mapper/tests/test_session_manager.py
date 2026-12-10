@@ -51,4 +51,5 @@ def test_snapshot_persistente_recupera_indices_y_sesion_base():
         assert ses.username == "admin@example.org"
         assert ses.base is not None and ses.base.flow_id == "f1"
         assert restaurado.get_by_username("profesor@example.org") is None
-        assert os.stat(path).st_mode & 0o077 == 0
+        if os.name == "posix":    # en Windows (solo desarrollo) NTFS no respeta los bits de permiso POSIX
+            assert os.stat(path).st_mode & 0o077 == 0
