@@ -67,6 +67,17 @@ SSH_OPTS=(-o ControlMaster=auto -o ControlPersist=600 -o "ControlPath=$HOME/.ssh
           -o ConnectTimeout=6 -o ServerAliveInterval=30 -o ServerAliveCountMax=3)
 SSH=(ssh "${SSH_OPTS[@]}")
 
+# Pre-establece la conexión maestra UNA vez por host, ANTES de abrir ningún panel: si varios paneles de tmux
+# intentan abrir SSH al mismo host en el mismo instante (p.ej. varios paneles apuntan a SENSOR1), pueden
+# chocar por el mismo socket de ControlMaster y alguno recibe "Connection closed". Así, el password se pide
+# aquí una sola vez por host, en esta terminal, y todos los paneles reutilizan la conexión ya abierta.
+echo "Estableciendo SSH con cada host (una vez; los paneles de tmux la van a reutilizar)..."
+for host in "$SENSOR1" "$SENSOR2" "$H1_PROFESOR" "$H2_ALUMNO" "$SW_ACC_1" "$SW_ACC_2" "$SW_CORE_1" "$SW_CORE_2"; do
+  echo "  -> $host"
+  "${SSH[@]}" -fN "$host" \
+    || echo "     AVISO: no se pudo preestablecer SSH con $host (revisa password/conectividad)" >&2
+done
+
 tmux kill-session -t "$SESION" 2>/dev/null || true
 tmux set -g mouse on   # permite cambiar de panel con un clic (si no, Ctrl+B + flecha)
 
