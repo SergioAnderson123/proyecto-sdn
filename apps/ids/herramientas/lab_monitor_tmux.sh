@@ -7,12 +7,11 @@
 #   bash apps/ids/herramientas/lab_monitor_tmux.sh
 #
 # Ventanas (Ctrl+B seguido del número para saltar; Ctrl+B D para salir sin cerrar la sesión):
-#   0 general   - aviso del atacante + Suricata (sensor1) + OVS/ONOS (prio DROP) + integrador
-#   1 switches  - contador de paquetes bloqueados EN LOS 5 SWITCHES a la vez
-#   2 arp-l2    - detector de ARP spoofing en vivo + tabla IP/MAC de ONOS
-#   3 r4        - h1-profesor, h2-alumno, mitigación en sw-acc-1 (DDoS intranet)
-#   4 sensores  - salud de node-sec-1 y node-sec-2 (docker ps)
-#   5 integrador - logs del integrador en los dos sensores lado a lado (alerta -> bloqueo -> ONOS -> OVS)
+#   0 general    - aviso del atacante + Suricata (sensor1) + OVS/ONOS (prio DROP) + integrador (sensor1)
+#   1 switches   - contador de paquetes bloqueados EN LOS 5 SWITCHES a la vez
+#   2 arp-l2     - detector de ARP spoofing en vivo + tabla IP/MAC de ONOS
+#   3 r4         - h1-profesor, h2-alumno, mitigación en sw-acc-1 (DDoS intranet), alertas (sensor1)
+#   4 integrador - logs del integrador en los dos sensores lado a lado (alerta -> bloqueo -> ONOS -> OVS)
 #
 # vm-atacante vive en la red externa (203.0.113.0/24), no en la de administracion (192.168.201.0/24, donde
 # `nmap -sn` no la muestra). switch-borde SI la alcanza por su interfaz externa: el ataque se lanza en OTRA
@@ -136,20 +135,12 @@ tmux split-window -v -t "$SESION:r4.1"
 tmux send-keys -t "$SESION:r4.3" "bash $ALERTAS_SCRIPT $SENSOR1" C-m
 tmux select-layout -t "$SESION:r4" tiled
 
-# ---------------------------------------------------------------- ventana 4: salud de sensores (en vivo)
-# watch en vez de un solo 'docker ps': sin bucle, el comando termina y SSH cierra la conexion sola
-# ("Shared connection ... closed" es normal ahi, no un error, pero deja el panel sin nada que mostrar despues).
-tmux new-window -t "$SESION" -n sensores
-tmux send-keys -t "$SESION:sensores.0" "echo '--- NODE-SEC-1 ---'; ${SSH[*]} $SENSOR1 \"watch -n5 'hostname; sudo docker ps --format \\\"table {{.Names}}\\\\t{{.Status}}\\\"'\"" C-m
-tmux split-window -h -t "$SESION:sensores"
-tmux send-keys -t "$SESION:sensores.1" "echo '--- NODE-SEC-2 ---'; ${SSH[*]} $SENSOR2 \"watch -n5 'hostname; sudo docker ps --format \\\"table {{.Names}}\\\\t{{.Status}}\\\"'\"" C-m
-
-# ---------------------------------------------------------------- ventana 5: integrador (los dos sensores)
+# ---------------------------------------------------------------- ventana 4: integrador (los dos sensores)
 tmux new-window -t "$SESION" -n integrador
 tmux send-keys -t "$SESION:integrador.0" "echo '--- INTEGRADOR node-sec-1 ---'; ${SSH[*]} $SENSOR1 \"sudo docker logs -f --tail 30 r5-integrador\"" C-m
 tmux split-window -h -t "$SESION:integrador"
 tmux send-keys -t "$SESION:integrador.1" "echo '--- INTEGRADOR node-sec-2 ---'; ${SSH[*]} $SENSOR2 \"sudo docker logs -f --tail 30 r5-integrador\"" C-m
 
 tmux select-window -t "$SESION:general"
-echo "Dashboard listo. Ventanas: 0 general | 1 switches | 2 arp-l2 | 3 r4 | 4 sensores | 5 integrador"
+echo "Dashboard listo. Ventanas: 0 general | 1 switches | 2 arp-l2 | 3 r4 | 4 integrador"
 tmux attach -t "$SESION"
