@@ -943,12 +943,12 @@ async def auth_webhook(
         return await _procesar_webhook(identidad_ldap, mac_esperada, mac_fisica, dpid, port, x_rol_ldap, x_dpid_ldap, x_port_ldap)
 
 
-def _registrar_acceso_servicios(identidad_ldap: str, mac: str, dpid: str, port: str, rol_nombre: str, vlan: int) -> None:
+def _registrar_acceso_servicios(identidad_ldap: str, mac: str, dpid: str, port: str, rol_nombre: str, rol_clave: str, vlan: int) -> None:
     """Trazabilidad R2 (identidad -> servicios): además del 'admitido' (acceso a la red), deja en /events qué
     servicios críticos puede y no puede alcanzar este rol, ya que los contadores OpenFlow de la tabla de rol no
-    distinguen usuario ni servicio por sí solos. No reemplaza esos contadores: los complementa con la decisión."""
-    rol_clave = policy_tables.rol_de_vlan(POLITICA, vlan)   # rol_nombre es el nombre de display (p.ej. "Laboratorio"); la clave de policy.yaml es en minúsculas
-    if rol_clave is None:
+    distinguen usuario ni servicio por sí solos. No reemplaza esos contadores: los complementa con la decisión.
+    `rol_clave` es la clave de POLITICA["roles"] (minúsculas); `rol_nombre` es solo el nombre de display para el evento."""
+    if rol_clave not in POLITICA["roles"]:
         return
     matriz = POLITICA["roles"][rol_clave]["matriz"]
     permitidos = policy_tables.servicios_permitidos(POLITICA, matriz)
@@ -1049,6 +1049,7 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
         eventos.registrar("rechazado", identidad_ldap, mac_fisica, dpid, port, "Rol institucional sin permisos", x_rol_ldap)
         raise HTTPException(status_code=403, detail="Rol sin acceso autorizado")
     vlan_final, rol_nombre = asignado   # la VLAN es la tabla del rol en policy.yaml (10 docente, 20 alumno, 40 soporte, 45 superadmin; la 30 queda para IoT/MAB)
+    rol_clave = (x_rol_ldap or "").strip().lower()   # misma normalización que rol_de_802_1x: la clave real en POLITICA["roles"], no el nombre de display
 
     # R2: las tablas de rol deben existir antes de que el flujo de sesión mande tráfico a ellas
     if await policy_tables.faltantes(POLITICA, [dpid], ONOS_BASE_URL, ONOS_AUTH):
@@ -1076,7 +1077,7 @@ async def _procesar_webhook(identidad_ldap: str, mac_esperada: str, mac_fisica: 
         f"  [V] APROBADO: {identidad_ldap} asignado a VLAN {vlan_final} (Tabla {vlan_final})"
     )
     eventos.registrar("admitido", identidad_ldap, mac_fisica, dpid, port, f"VLAN {vlan_final}, tabla {vlan_final}", rol_nombre, vlan_final)
-    _registrar_acceso_servicios(identidad_ldap, mac_fisica, dpid, port, rol_nombre, vlan_final)
+    _registrar_acceso_servicios(identidad_ldap, mac_fisica, dpid, port, rol_nombre, rol_clave, vlan_final)
 
     return {
         "Tunnel-Type": "VLAN",

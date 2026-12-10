@@ -20,11 +20,7 @@ CLASES = {"eapol": (20, 20, 50010), "dhcp": (10, 10, 40510)}     # rate (pps), r
 def construir(plan: l3.Plan, solo=None, clases=None, valores: dict = None) -> dict:
     """La configuracion (clave `campusmeters`) que lee la app. `solo`: nombres de subred a cubrir (por defecto, las que empiezan por "acc"); `clases`: nombres de clase (por defecto, todas);
     `valores`: {clase: (rate, rafaga)} que sustituyen a los del diseño."""
-    elegidas = [s for s in plan.subredes if (s.nombre in solo if solo else s.nombre.startswith("acc"))]
-    if solo:
-        faltan = sorted(set(solo) - {s.nombre for s in plan.subredes})
-        if faltan:
-            raise l3.PlanInvalido("subredes que no estan en el plan: " + ", ".join(faltan))
+    elegidas = l3.subredes_de_acceso(plan, solo)
     if not elegidas:
         raise l3.PlanInvalido("ninguna subred elegida para los meters")
     nombres = list(clases) if clases else list(CLASES)

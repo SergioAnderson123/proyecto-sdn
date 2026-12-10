@@ -1,5 +1,10 @@
 # Pendientes del portal, superadmin y panel (lee esto antes de avanzar)
 
+> **Superado desde entonces:** este documento es una foto del 6-dic. Desde esa fecha `apps/panel` se construyó
+> de verdad (ver `docs/PANEL_ROLES_PERMISOS_CUENTAS.md` y `docs/PROCEDIMIENTO_LEVANTAR_VNRT_ARCH_V2_CTRL2.md` §6
+> bis/ter/quater), así que las afirmaciones de «no existe `apps/panel`» de abajo ya no son ciertas. Se deja el
+> documento tal cual por su valor histórico de qué faltaba y por qué.
+
 Daniel pidió por WhatsApp (5/12/2026) seis cosas relacionadas al portal cautivo y la administración de roles.
 Este documento es el resultado de revisar a fondo `redesign/arch-v2` para saber, de cada una, qué ya está
 hecho y qué falta de verdad. Léelo antes de empezar cualquiera de los seis puntos para no repetir trabajo ni

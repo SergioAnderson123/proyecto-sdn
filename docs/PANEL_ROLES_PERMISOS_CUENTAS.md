@@ -1,6 +1,6 @@
 # Panel: permisos por usuario, roles, cuentas y equipos con certificado (9-dic-2026)
 
-> **En `redesign/arch-v2`:** el código del panel vive en la rama `topologia14-deploy` (`R2/panel`, playbook `panel_instalar.yml`); aquí están el mapper (`apps/onos/policy_mapper`) y la política (`overlays/r2-policy`). Para levantar la red manda `docs/PROCEDIMIENTO_LEVANTAR_VNRT_ARCH_V2_CTRL2.md`.
+> **En esta rama:** el código del panel vive en `apps/panel` (playbook `panel_instalar.yml`), junto con el mapper (`apps/onos/policy_mapper`) y la política (`overlays/r2-policy`) en el mismo clon. Para levantar la red manda `docs/PROCEDIMIENTO_LEVANTAR_VNRT_ARCH_V2_CTRL2.md`.
 
 Guía de lo que el panel de la red permite **cambiar** desde el 9-dic, cómo está hecho, cómo se instala y cómo se comprueba. Antes el panel era solo de lectura (`PANEL_ADMIN.md`). Lo que sigue se probó en el VNRT, salvo lo que figura en «Qué no se probó».
 

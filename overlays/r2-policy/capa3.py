@@ -137,6 +137,18 @@ def cargar_plan(datos: dict, nombres: Optional[Dict[str, str]] = None) -> Plan:
     return Plan(datos.get("gw_mac", ""), subredes, salida)
 
 
+def subredes_de_acceso(plan: Plan, solo: Optional[Iterable[str]] = None) -> List[Subred]:
+    """Las subredes a cubrir: `solo` (nombres explícitos) si se da, si no las que empiezan por "acc" (las de acceso).
+    Usan esta misma regla generar_config_dhcp.py y generar_config_meters.py; un switch de acceso nuevo en el plan
+    queda cubierto por ambos sin tocar nada más."""
+    solo = list(solo) if solo else None
+    if solo:
+        faltan = sorted(set(solo) - {s.nombre for s in plan.subredes})
+        if faltan:
+            raise PlanInvalido("subredes que no estan en el plan: " + ", ".join(faltan))
+    return [s for s in plan.subredes if (s.nombre in solo if solo else s.nombre.startswith("acc"))]
+
+
 def hosts_validos(plan: Plan, hosts: Iterable[dict]) -> Tuple[List[dict], List[Tuple[dict, str]]]:
     """Separa los hosts que encajan en el plan (IP dentro de una subred, y en el switch y puerto de esa subred) de los que no, con el motivo.
     Host = {"mac", "ip", "device", "port"}. Un host sin IP todavía no recibe reglas: su tráfico se descarta (falla cerrado)."""

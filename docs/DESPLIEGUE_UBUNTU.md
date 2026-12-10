@@ -1,5 +1,11 @@
 # Despliegue en un slice nuevo (Ubuntu 22.04, una VM por rol)
 
+> **Desactualizado:** describe una generación anterior de despliegue (el asistente `slice.py` sobre un slice de
+> Mininet, con la estructura `R1/R2/R5` en la raíz del repo) — ni siquiera es la de `topologia14-deploy`, es más
+> vieja. El despliegue vigente del VNRT de 14 VM está en `docs/PROCEDIMIENTO_LEVANTAR_VNRT_ARCH_V2_CTRL2.md`
+> (playbooks de Ansible en `deploy/vnrt/` + `lanzar.sh`, código en `apps/` y `overlays/`). Se deja este documento
+> por si ayuda a entender decisiones de diseño heredadas, no como procedimiento a seguir.
+
 Todo se lanza desde la **VM Controller** con un asistente en Python, `R1/deploy/slice.py` (solo biblioteca estándar; Python 3.10 viene en Ubuntu 22.04). Va pidiendo los datos que cambian entre slices (IP, puertos SSH, interfaz, usuarios de cada host); el resto (switches, MAC, puertos, `deviceId`) se descubre solo.
 
 | VM | Qué corre | Lo gestiona |

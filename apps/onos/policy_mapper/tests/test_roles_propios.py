@@ -161,8 +161,11 @@ def test_la_admision_deja_en_events_que_servicios_puede_y_no_puede_alcanzar_el_r
     ev = eventos.listar()[0]
     assert ev["tipo"] == "acceso_servicios" and ev["usuario"] == "alumno02@example.org" and ev["rol"] == "Laboratorio"
     permitidos = policy_tables.servicios_permitidos(pm.POLITICA, "laboratorio")
-    for servicio, ok in permitidos.items():
-        assert (servicio in ev["detalle"].split("permitidos: ")[1].split(" | ")[0]) == ok
+    otorgados_texto, denegados_texto = ev["detalle"].split(" | denegados: ")
+    otorgados = {s for s in otorgados_texto.removeprefix("permitidos: ").split(", ") if s and s != "(ninguno)"}
+    denegados = {s for s in denegados_texto.split(", ") if s and s != "(ninguno)"}
+    assert otorgados == {s for s, ok in permitidos.items() if ok}
+    assert denegados == {s for s, ok in permitidos.items() if not ok}
 
 
 def test_las_rutas_exigen_token(panel):

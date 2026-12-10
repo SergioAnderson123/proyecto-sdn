@@ -59,11 +59,7 @@ def _ambito(s: l3.Subred, dns, lease: int, extra: dict = None, rutas=()) -> dict
 def construir(plan: l3.Plan, subredes=None, dns=("8.8.8.8",), lease: int = 3600, max_por_puerto: int = 3, servidor_mac: str = SERVIDOR_MAC, politica: dict = None, extras: dict = None,
               presencia: dict = None, rutas=()) -> dict:
     """La configuracion (clave `campusdhcp`) que lee la app. `subredes` = nombres a servir (por defecto, las que empiezan por "acc"). `rutas` = redes que se anuncian con la opcion 121 a todas las subredes (el bloque dhcp de cada una puede cambiarlas)."""
-    elegidas = [s for s in plan.subredes if (s.nombre in subredes if subredes else s.nombre.startswith("acc"))]
-    if subredes:
-        faltan = sorted(set(subredes) - {s.nombre for s in plan.subredes})
-        if faltan:
-            raise l3.PlanInvalido("subredes que no estan en el plan: " + ", ".join(faltan))
+    elegidas = l3.subredes_de_acceso(plan, subredes)
     if not elegidas:
         raise l3.PlanInvalido("ninguna subred elegida para DHCP")
     pol = {"maxPorPuerto": max_por_puerto, "ofertaSeg": 15, "solicitudesPorSeg": 2.0, "rafaga": 8, "declinadaSeg": 300,

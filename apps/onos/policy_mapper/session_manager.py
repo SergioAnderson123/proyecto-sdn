@@ -78,7 +78,7 @@ class SessionManager:
                 os.fsync(f.fileno())
             os.replace(temporary, self._state_path)
             os.chmod(self._state_path, 0o600)
-            if hasattr(os, "O_RDONLY") and os.name == "posix":   # fsync del directorio: durabilidad del rename, truco solo de POSIX
+            if os.name == "posix":   # fsync del directorio: durabilidad del rename, truco solo de POSIX
                 directory_fd = os.open(directory, os.O_RDONLY)
                 try:
                     os.fsync(directory_fd)

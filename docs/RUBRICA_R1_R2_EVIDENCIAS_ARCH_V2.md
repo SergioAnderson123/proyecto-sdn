@@ -93,6 +93,6 @@ La prueba confirma alcance de red TCP según la ACL; no comprueba las operacione
 4. Parcialmente completado: 401 comprobado en vivo y la secuencia 401/429, expiración y auditoría segura pasó en 12 pruebas aisladas. No se bloqueó una cuenta real en el VNRT.
 5. EAP-TLS completado (mediana 169.1 ms); falta medir tasa de sesiones nuevas en arch-v2. Los datos de otras topologías no cuentan.
 6. Medir escalabilidad con distintos números de switches, servicios y sesiones concurrentes.
-7. Resolver cómo registrar intentos a servicios por identidad; los contadores OpenFlow actuales no identifican siempre usuario/servicio.
+7. Completado (código): el mapper registra en `/events` un evento `acceso_servicios` por cada admisión 802.1X, con qué servicios críticos puede y no puede alcanzar esa identidad según su rol (complementa, no reemplaza, los contadores OpenFlow). Falta la captura/export en vivo del VNRT.
 8. Completado: reglas antiguas del portal respaldadas y retiradas; las reglas correctas están `ADDED` y aparecen en las tablas físicas de los dos accesos.
 9. MAB/fallback: admisión canaria, cuota de dos hijas y rechazo de la tercera verificados en vivo en ctrl-2. Revocación en vivo inconclusa por TTL de 60 s; pruebas unitarias de revocación aprobadas y h1 reautenticado. Falta adjuntar capturas/exportables y documentar la ausencia de failover MAB.
