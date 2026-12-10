@@ -115,8 +115,11 @@ tmux send-keys -t "$SESION:switches.4" "echo '--- sw-acc-2 (prio=${PRIORIDAD_DRO
 tmux select-layout -t "$SESION:switches" tiled
 
 # ---------------------------------------------------------------- ventana 2: ARP / L2
+# ARP_CONFIABLES: los gateways virtuales (misma MAC en ambas subredes) nunca generan trafico propio, asi que
+# ONOS no los "aprende" solos - sin esto, la primera suplantacion se veria como "IP nueva, sin baseline".
+ARP_CONFIABLES_DEFAULT="10.0.1.254=02:00:5e:00:00:fe,10.0.2.254=02:00:5e:00:00:fe"
 tmux new-window -t "$SESION" -n arp-l2
-tmux send-keys -t "$SESION:arp-l2.0" "echo '--- DETECTOR ARP SPOOFING (local, no requiere SSH extra) ---'; ONOS_URL=$ONOS_URL python3 $ARP_DETECTOR" C-m
+tmux send-keys -t "$SESION:arp-l2.0" "echo '--- DETECTOR ARP SPOOFING (local, no requiere SSH extra) ---'; ONOS_URL=$ONOS_URL ARP_CONFIABLES='${ARP_CONFIABLES:-$ARP_CONFIABLES_DEFAULT}' python3 $ARP_DETECTOR" C-m
 tmux split-window -h -t "$SESION:arp-l2"
 tmux send-keys -t "$SESION:arp-l2.1" "ONOS_URL=$ONOS_URL bash $ARP_HOSTS" C-m
 tmux select-layout -t "$SESION:arp-l2" even-horizontal
