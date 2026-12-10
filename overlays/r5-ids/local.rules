@@ -7,8 +7,13 @@ alert tcp any any -> $HOME_NET ![80,8001:8003,8101:8105] (msg:"LOCAL Port scan S
 alert tcp any any -> $HOME_NET [80,8001:8003,8101:8105] (msg:"LOCAL SYN flood"; flags:S; detection_filter:track by_src, count 200, seconds 2; classtype:attempted-dos; sid:9000003; rev:1; priority:1;)
 alert http any any -> $HOME_NET any (msg:"LOCAL Herramienta de escaneo web (User-Agent)"; http.user_agent; content:"sqlmap"; nocase; classtype:web-application-attack; sid:9000010; rev:1; priority:1;)
 alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"LOCAL Prueba C2 interno (cabecera X-R5-TEST-C2)"; http.header; content:"X-R5-TEST-C2"; classtype:trojan-activity; sid:9000011; rev:1; priority:1;)
-alert udp $HOME_NET any -> $HOME_NET any (msg:"LOCAL R4 Inundacion UDP interna"; detection_filter:track by_src, count 300, seconds 2; classtype:attempted-dos; sid:9000020; rev:1; priority:1;)
-alert icmp $HOME_NET any -> $HOME_NET any (msg:"LOCAL R4 Inundacion ICMP interna"; itype:8; detection_filter:track by_src, count 200, seconds 2; classtype:attempted-dos; sid:9000021; rev:1; priority:1;)
+# NOTA 10/12: el espejo interno (GROUP en el core, modo topologia) pierde la mayoria del trafico bajo carga alta
+# (capture.kernel_drops subio mucho mas rapido que decoder.udp durante una prueba real de hping3 --flood desde
+# h2-alumno hacia 10.0.0.10): el umbral original (300/200 en 2s) nunca llega a cumplirse, aunque el ataque si
+# genere miles de paquetes reales. Se baja a lo que la captura puede sostener de forma realista; si se mejora
+# el pipeline de espejo (menos perdida), se puede volver a subir.
+alert udp $HOME_NET any -> $HOME_NET any (msg:"LOCAL R4 Inundacion UDP interna"; detection_filter:track by_src, count 30, seconds 5; classtype:attempted-dos; sid:9000020; rev:1; priority:1;)
+alert icmp $HOME_NET any -> $HOME_NET any (msg:"LOCAL R4 Inundacion ICMP interna"; itype:8; detection_filter:track by_src, count 30, seconds 5; classtype:attempted-dos; sid:9000021; rev:1; priority:1;)
 # R5 (perimetral): umbral alto a proposito (150 en 2s = 75 pps) para no marcar un ping de diagnostico normal (prueba controlada del
 # 09/12: 10 pps, no dispara). Si hace falta bajarlo, medir antes cuanto ICMP legitimo generan los hosts del campus.
 alert icmp $EXTERNAL_NET any -> $HOME_NET any (msg:"LOCAL ICMP Flood (perimetral)"; itype:8; detection_filter:track by_src, count 150, seconds 2; classtype:attempted-dos; sid:9000004; rev:1; priority:1;)
