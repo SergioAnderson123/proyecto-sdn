@@ -132,11 +132,13 @@ tmux split-window -v -t "$SESION:r4.1"
 tmux send-keys -t "$SESION:r4.3" "bash $ALERTAS_SCRIPT $SENSOR1" C-m
 tmux select-layout -t "$SESION:r4" tiled
 
-# ---------------------------------------------------------------- ventana 4: salud de sensores
+# ---------------------------------------------------------------- ventana 4: salud de sensores (en vivo)
+# watch en vez de un solo 'docker ps': sin bucle, el comando termina y SSH cierra la conexion sola
+# ("Shared connection ... closed" es normal ahi, no un error, pero deja el panel sin nada que mostrar despues).
 tmux new-window -t "$SESION" -n sensores
-tmux send-keys -t "$SESION:sensores.0" "echo '--- NODE-SEC-1 ---'; ${SSH[*]} $SENSOR1 \"hostname; sudo docker ps --format 'table {{.Names}}\\t{{.Status}}'\"" C-m
+tmux send-keys -t "$SESION:sensores.0" "echo '--- NODE-SEC-1 ---'; ${SSH[*]} $SENSOR1 \"watch -n5 'hostname; sudo docker ps --format \\\"table {{.Names}}\\\\t{{.Status}}\\\"'\"" C-m
 tmux split-window -h -t "$SESION:sensores"
-tmux send-keys -t "$SESION:sensores.1" "echo '--- NODE-SEC-2 ---'; ${SSH[*]} $SENSOR2 \"hostname; sudo docker ps --format 'table {{.Names}}\\t{{.Status}}'\"" C-m
+tmux send-keys -t "$SESION:sensores.1" "echo '--- NODE-SEC-2 ---'; ${SSH[*]} $SENSOR2 \"watch -n5 'hostname; sudo docker ps --format \\\"table {{.Names}}\\\\t{{.Status}}\\\"'\"" C-m
 
 # ---------------------------------------------------------------- ventana 5: integrador (los dos sensores)
 tmux new-window -t "$SESION" -n integrador
