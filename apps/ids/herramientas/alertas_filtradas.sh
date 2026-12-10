@@ -8,7 +8,8 @@ SENSOR="${1:?uso: alertas_filtradas.sh <ip-del-sensor>}"
 SSH_OPTS=(-o ControlMaster=auto -o ControlPersist=600 -o ControlPath="$HOME/.ssh/cm-%r@%h:%p" -o ConnectTimeout=5)
 
 echo "--- SURICATA ($SENSOR) ---"
-ssh "${SSH_OPTS[@]}" "$SENSOR" "sudo docker exec r5-suricata tail -f /var/log/suricata/eve-alerts.json" \
+# -t: el comando remoto usa sudo, que necesita una pseudo-terminal para pedir el password si no está cacheado.
+ssh -t "${SSH_OPTS[@]}" "$SENSOR" "sudo docker exec r5-suricata tail -f /var/log/suricata/eve-alerts.json" \
   | (command -v jq >/dev/null 2>&1 \
        && jq -c --unbuffered 'select(.event_type=="alert") | {ts:.timestamp, src:.src_ip, dst:.dest_ip, sig:.alert.signature, sev:.alert.severity}' \
        || cat)

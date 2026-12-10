@@ -28,7 +28,11 @@ while true; do
   for par in "sw-core-1 $SW_CORE_1" "sw-core-2 $SW_CORE_2" "sw-acc-1 $SW_ACC_1" "sw-acc-2 $SW_ACC_2"; do
     set -- $par
     nombre="$1"; ip="$2"
-    salida=$(ssh "${SSH_OPTS[@]}" "$ip" "sudo ovs-ofctl -O OpenFlow13 dump-flows ${BRIDGE} 2>/dev/null | grep priority=${PRIORIDAD_DROP}, || true" 2>/dev/null || echo "")
+    # Nota: dentro de $(...) no hay terminal real que ofrecer, así que -t no basta aquí para un password de
+    # sudo interactivo: este bucle automático necesita sudo NOPASSWD en los switches, o un 'sudo -v' ya
+    # cacheado desde otra sesión en esa misma tty remota (poco fiable). No se usa desde lab_monitor_tmux.sh
+    # actualmente (ese usa 5 paneles separados en su lugar, donde sí se puede teclear el password).
+    salida=$(ssh -t "${SSH_OPTS[@]}" "$ip" "sudo ovs-ofctl -O OpenFlow13 dump-flows ${BRIDGE} 2>/dev/null | grep priority=${PRIORIDAD_DROP}, || true" 2>/dev/null || echo "")
     printf "%-14s %s\n" "$nombre" "$(echo "$salida" | sumar_paquetes)"
   done
   sleep 2

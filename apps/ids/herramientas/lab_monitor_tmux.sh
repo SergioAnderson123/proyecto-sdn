@@ -65,7 +65,11 @@ fi
 mkdir -p ~/.ssh
 SSH_OPTS=(-o ControlMaster=auto -o ControlPersist=600 -o "ControlPath=$HOME/.ssh/cm-%r@%h:%p" \
           -o ConnectTimeout=6 -o ServerAliveInterval=30 -o ServerAliveCountMax=3)
-SSH=(ssh "${SSH_OPTS[@]}")
+# -t fuerza una pseudo-terminal: SIN ella, un comando remoto con 'sudo' no tiene donde pedir el password
+# (falla con "pam_unix(sudo:auth): conversation failed" y la sesion se cierra, viendose como "Connection closed").
+# La conexion maestra (-fN, sin comando) NO debe llevar -t.
+SSH=(ssh -t "${SSH_OPTS[@]}")
+SSH_MASTER=(ssh "${SSH_OPTS[@]}")
 
 # Pre-establece la conexión maestra UNA vez por host, ANTES de abrir ningún panel: si varios paneles de tmux
 # intentan abrir SSH al mismo host en el mismo instante (p.ej. varios paneles apuntan a SENSOR1), pueden
@@ -74,7 +78,7 @@ SSH=(ssh "${SSH_OPTS[@]}")
 echo "Estableciendo SSH con cada host (una vez; los paneles de tmux la van a reutilizar)..."
 for host in "$SENSOR1" "$SENSOR2" "$H1_PROFESOR" "$H2_ALUMNO" "$SW_ACC_1" "$SW_ACC_2" "$SW_CORE_1" "$SW_CORE_2"; do
   echo "  -> $host"
-  "${SSH[@]}" -fN "$host" \
+  "${SSH_MASTER[@]}" -fN "$host" \
     || echo "     AVISO: no se pudo preestablecer SSH con $host (revisa password/conectividad)" >&2
 done
 
