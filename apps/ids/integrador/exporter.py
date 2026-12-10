@@ -111,7 +111,10 @@ def onos(ruta):
 
 def suricata_stats():
     try:
-        txt = open(STATS, errors="replace").read()[-300000:]
+        with open(STATS, "rb") as f:                 # stats.log crece sin limite: leer solo la cola, nunca entero
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 300000))
+            txt = f.read().decode(errors="replace")
     except OSError:
         return None, None
     p = re.findall(r"capture.kernel_packets\s*\|\s*Total\s*\|\s*(\d+)", txt)
