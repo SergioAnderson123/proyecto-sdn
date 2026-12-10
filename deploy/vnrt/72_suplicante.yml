@@ -1,8 +1,8 @@
 # Prepara un solo host (por defecto h1-profesor) como suplicante 802.1X. Adaptado de topologia14-deploy/72_suplicante.yml:
 # aqui el .env con AGENTE_TOKEN es infra/ctrl/.env (un solo nodo, ctrl-2), no R1/deploy/.env de node-ctrl-1.
 #   PLAYBOOK=72_suplicante.yml ./lanzar.sh                                   # prepara h1-profesor; NO autentica
-#   PLAYBOOK=72_suplicante.yml ./lanzar.sh -e arrancar=true                  # arranca solo h1-profesor (con su identidad por defecto del inventario: alumno02)
-#   PLAYBOOK=72_suplicante.yml ./lanzar.sh -e arrancar=true -e identidad=profesor01   # h1 entra como profesor01 (demostracion); sin -e identidad vuelve a alumno02
+#   PLAYBOOK=72_suplicante.yml ./lanzar.sh -e arrancar=true                  # arranca solo h1-profesor (con su identidad por defecto del inventario: alumno01)
+#   PLAYBOOK=72_suplicante.yml ./lanzar.sh -e arrancar=true -e identidad=profesor01   # h1 entra como profesor01 (demostracion); sin -e identidad vuelve a alumno01
 # LOGIN MANUAL (login_manual=true en el inventario, es lo que hay hoy): el agente no autentica solo y estos comandos NO conectan ni desconectan a nadie; solo cambian
 # que identidades aparecen en la lista de la interfaz web del host (la lista se lee en vivo de los wpa_*.conf, sin reiniciar el agente). El login se hace en la interfaz:
 #   PLAYBOOK=72_suplicante.yml ./lanzar.sh -e identidad=profesor01     # la lista de h1 gana profesor01 (desconecta antes lo que este conectado como alumno)

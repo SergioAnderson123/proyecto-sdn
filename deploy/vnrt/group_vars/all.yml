@@ -9,7 +9,7 @@ onos_user: onos
 onos_pass: rocks
 
 repo_url: https://github.com/SergioAnderson123/proyecto-sdn.git
-repo_rama: redesign/arch-v2      # rama que corre hoy en ctrl-2; actualizar si esta integracion se vuelve la rama en vivo
+repo_rama: integracion/t14-arch-v2   # rama unica del grupo (une arch-v2 y topologia14-deploy)
 repo_dir: /home/ubuntu/proyecto-sdn
 
 # Disco (los nodos de VNRT traen 5,9 GB con ~3,1 GB libres). El stack completo pide unos 3 GB.
