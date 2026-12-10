@@ -12,6 +12,7 @@
 #   2 arp-l2    - detector de ARP spoofing en vivo + tabla IP/MAC de ONOS
 #   3 r4        - h1-profesor, h2-alumno, mitigación en sw-acc-1 (DDoS intranet)
 #   4 sensores  - salud de node-sec-1 y node-sec-2 (docker ps)
+#   5 integrador - logs del integrador en los dos sensores lado a lado (alerta -> bloqueo -> ONOS -> OVS)
 #
 # vm-atacante vive en la red externa (203.0.113.0/24): NO es alcanzable desde switch-borde (confirmado con
 # `nmap -sn 192.168.201.0/24`, no aparece ahí). El ataque se lanza en OTRA terminal, desde tu PC: ssh vm-atacante
@@ -40,6 +41,7 @@ ALERTAS_SCRIPT="apps/ids/herramientas/alertas_filtradas.sh"
 CONTADOR_SCRIPT="apps/ids/herramientas/contador_switches.sh"
 ARP_DETECTOR="apps/ids/herramientas/detectar_arp_spoofing.py"
 ARP_HOSTS="apps/ids/herramientas/tabla_hosts_onos.sh"
+BANNER_ATACANTE="apps/ids/herramientas/banner_atacante.sh"
 
 for bin in tmux ssh; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -47,7 +49,7 @@ for bin in tmux ssh; do
     exit 1
   fi
 done
-for f in "$ALERTAS_SCRIPT" "$CONTADOR_SCRIPT" "$ARP_DETECTOR" "$ARP_HOSTS"; do
+for f in "$ALERTAS_SCRIPT" "$CONTADOR_SCRIPT" "$ARP_DETECTOR" "$ARP_HOSTS" "$BANNER_ATACANTE"; do
   if [[ ! -f "$f" ]]; then
     echo "No encuentro $f (¿estás en ~/proyecto-sdn-redesign y ya hiciste git pull?)" >&2
     exit 1
@@ -69,7 +71,7 @@ tmux set -g mouse on   # permite cambiar de panel con un clic (si no, Ctrl+B + f
 
 # ---------------------------------------------------------------- ventana 0: general
 tmux new-session -d -s "$SESION" -n general
-tmux send-keys -t "$SESION:general.0" "echo '--- ATACANTE: vm-atacante NO es alcanzable desde switch-borde (red externa). Lanza el ataque en OTRA terminal desde tu PC: ssh vm-atacante ---'" C-m
+tmux send-keys -t "$SESION:general.0" "bash $BANNER_ATACANTE" C-m
 
 tmux split-window -h -t "$SESION:general"
 tmux send-keys -t "$SESION:general.1" "bash $ALERTAS_SCRIPT $SENSOR1" C-m
@@ -109,6 +111,12 @@ tmux send-keys -t "$SESION:sensores.0" "echo '--- NODE-SEC-1 ---'; ${SSH[*]} $SE
 tmux split-window -h -t "$SESION:sensores"
 tmux send-keys -t "$SESION:sensores.1" "echo '--- NODE-SEC-2 ---'; ${SSH[*]} $SENSOR2 \"hostname; sudo docker ps --format 'table {{.Names}}\\t{{.Status}}'\"" C-m
 
+# ---------------------------------------------------------------- ventana 5: integrador (los dos sensores)
+tmux new-window -t "$SESION" -n integrador
+tmux send-keys -t "$SESION:integrador.0" "echo '--- INTEGRADOR node-sec-1 ---'; ${SSH[*]} $SENSOR1 \"sudo docker logs -f --tail 30 r5-integrador\"" C-m
+tmux split-window -h -t "$SESION:integrador"
+tmux send-keys -t "$SESION:integrador.1" "echo '--- INTEGRADOR node-sec-2 ---'; ${SSH[*]} $SENSOR2 \"sudo docker logs -f --tail 30 r5-integrador\"" C-m
+
 tmux select-window -t "$SESION:general"
-echo "Dashboard listo. Ventanas: 0 general | 1 switches | 2 arp-l2 | 3 r4 | 4 sensores"
+echo "Dashboard listo. Ventanas: 0 general | 1 switches | 2 arp-l2 | 3 r4 | 4 sensores | 5 integrador"
 tmux attach -t "$SESION"
