@@ -127,7 +127,10 @@ tmux send-keys -t "$SESION:r4.0" "echo '--- h1-profesor (origen interno) ---'; $
 tmux split-window -h -t "$SESION:r4"
 tmux send-keys -t "$SESION:r4.1" "echo '--- h2-alumno (trafico legitimo de referencia) ---'; ${SSH[*]} $H2_ALUMNO" C-m
 tmux split-window -v -t "$SESION:r4.0"
-tmux send-keys -t "$SESION:r4.2" "echo '--- sw-acc-1: paquetes bloqueados (prio=${PRIORIDAD_DROP}) ---'; sudo -v 2>/dev/null; ${SSH[*]} $SW_ACC_1 \"sudo -v; watch -n1 'sudo ovs-ofctl -O OpenFlow13 dump-flows ${BRIDGE} | grep priority=${PRIORIDAD_DROP}, || true'\"" C-m
+# Sin 'sudo -v' local: este panel no ejecuta nada localmente, todo es remoto via SSH a sw-acc-1. Un
+# 'sudo -v' local aqui pedia su propio password (sudo escribe el prompt directo a /dev/tty, ignorando
+# 2>/dev/null) justo antes del prompt real de la sesion SSH, pareciendo un solo intento fallido.
+tmux send-keys -t "$SESION:r4.2" "echo '--- sw-acc-1: paquetes bloqueados (prio=${PRIORIDAD_DROP}) ---'; ${SSH[*]} $SW_ACC_1 \"sudo -v; watch -n1 'sudo ovs-ofctl -O OpenFlow13 dump-flows ${BRIDGE} | grep priority=${PRIORIDAD_DROP}, || true'\"" C-m
 tmux split-window -v -t "$SESION:r4.1"
 tmux send-keys -t "$SESION:r4.3" "bash $ALERTAS_SCRIPT $SENSOR1" C-m
 tmux select-layout -t "$SESION:r4" tiled
