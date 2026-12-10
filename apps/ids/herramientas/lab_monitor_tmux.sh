@@ -95,9 +95,20 @@ tmux split-window -v -t "$SESION:general.1"
 tmux send-keys -t "$SESION:general.3" "echo '--- INTEGRADOR (sensor1) ---'; ${SSH[*]} $SENSOR1 \"sudo docker logs -f --tail 20 r5-integrador\"" C-m
 tmux select-layout -t "$SESION:general" tiled
 
-# ---------------------------------------------------------------- ventana 1: switches (los 5 a la vez)
+# ---------------------------------------------------------------- ventana 1: switches (5 paneles, uno por switch)
+# switch-borde es local (ya estás ahí); los otros 4 reutilizan la conexión SSH preestablecida arriba, así que
+# no deberían volver a pedir password (solo el sudo remoto, una vez por panel, se cachea con 'sudo -v').
 tmux new-window -t "$SESION" -n switches
-tmux send-keys -t "$SESION:switches" "PRIORIDAD_DROP=$PRIORIDAD_DROP BRIDGE=$BRIDGE SW_CORE_1=$SW_CORE_1 SW_CORE_2=$SW_CORE_2 SW_ACC_1=$SW_ACC_1 SW_ACC_2=$SW_ACC_2 bash $CONTADOR_SCRIPT" C-m
+tmux send-keys -t "$SESION:switches.0" "echo '--- switch-borde (prio=${PRIORIDAD_DROP}) ---'; sudo -v && watch -n1 \"sudo ovs-ofctl -O OpenFlow13 dump-flows ${BRIDGE} | grep priority=${PRIORIDAD_DROP}, || true\"" C-m
+tmux split-window -h -t "$SESION:switches"
+tmux send-keys -t "$SESION:switches.1" "echo '--- sw-core-1 (prio=${PRIORIDAD_DROP}) ---'; ${SSH[*]} $SW_CORE_1 \"sudo -v; watch -n1 'sudo ovs-ofctl -O OpenFlow13 dump-flows ${BRIDGE} | grep priority=${PRIORIDAD_DROP}, || true'\"" C-m
+tmux split-window -v -t "$SESION:switches.0"
+tmux send-keys -t "$SESION:switches.2" "echo '--- sw-core-2 (prio=${PRIORIDAD_DROP}) ---'; ${SSH[*]} $SW_CORE_2 \"sudo -v; watch -n1 'sudo ovs-ofctl -O OpenFlow13 dump-flows ${BRIDGE} | grep priority=${PRIORIDAD_DROP}, || true'\"" C-m
+tmux split-window -v -t "$SESION:switches.1"
+tmux send-keys -t "$SESION:switches.3" "echo '--- sw-acc-1 (prio=${PRIORIDAD_DROP}) ---'; ${SSH[*]} $SW_ACC_1 \"sudo -v; watch -n1 'sudo ovs-ofctl -O OpenFlow13 dump-flows ${BRIDGE} | grep priority=${PRIORIDAD_DROP}, || true'\"" C-m
+tmux split-window -v -t "$SESION:switches.3"
+tmux send-keys -t "$SESION:switches.4" "echo '--- sw-acc-2 (prio=${PRIORIDAD_DROP}) ---'; ${SSH[*]} $SW_ACC_2 \"sudo -v; watch -n1 'sudo ovs-ofctl -O OpenFlow13 dump-flows ${BRIDGE} | grep priority=${PRIORIDAD_DROP}, || true'\"" C-m
+tmux select-layout -t "$SESION:switches" tiled
 
 # ---------------------------------------------------------------- ventana 2: ARP / L2
 tmux new-window -t "$SESION" -n arp-l2
