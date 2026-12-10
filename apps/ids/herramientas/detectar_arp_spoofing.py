@@ -11,6 +11,11 @@ sin modificar integrador.py.
 Solo se bloquea cuando se identifica la IP propia del atacante (otra IP que ONOS asocia a la misma MAC que usurpó la
 víctima): sin eso no hay a quién bloquear, y NUNCA se cae de respaldo a bloquear la IP de la víctima.
 
+Una IP vista por primera vez nunca dispara (no hay con qué compararla): esto es un problema concreto para las IP de
+gateway virtual (p.ej. 10.0.1.254), que nunca generan tráfico propio y por tanto ONOS nunca las "aprende" como host.
+Para esos casos se puede sembrar de antemano la asociación legítima conocida con ARP_CONFIABLES (ver abajo), en vez de
+esperar a que el detector la aprenda solo.
+
 Se ejecuta desde el propio sensor (node-sec-1 o node-sec-2), fuera de los contenedores:
 
     cd ~/proyecto-sdn && set -a; . infra/ids/.env; set +a
@@ -18,6 +23,8 @@ Se ejecuta desde el propio sensor (node-sec-1 o node-sec-2), fuera de los conten
     python3 apps/ids/herramientas/detectar_arp_spoofing.py --una-vez  # un solo sondeo (para pruebas)
 
 Variables: ONOS_URL, ONOS_USER (onos), ONOS_PASS (rocks), ARP_POLL_SEC (2), ARP_ESTABLE_SEC (5), EVE_CONTENEDOR (r5-suricata).
+ARP_CONFIABLES: semillas "ip=mac,ip=mac,..." ya consideradas estables desde el arranque (p.ej. los gateways virtuales):
+  ARP_CONFIABLES="10.0.1.254=02:00:5e:00:00:fe,10.0.2.254=02:00:5e:00:00:fe"
 """
 import argparse
 import base64
@@ -39,6 +46,30 @@ ESTABLE_SEC = float(os.environ.get("ARP_ESTABLE_SEC", "5"))
 CONTENEDOR = os.environ.get("EVE_CONTENEDOR", "r5-suricata")
 EVE_PATH = os.environ.get("EVE_PATH", "/var/log/suricata/eve-alerts.json")
 SID, FIRMA = 9000006, "LOCAL ARP Spoofing (suplantacion de IP)"
+
+
+def parsear_confiables(texto):
+    """"ip=mac,ip=mac" -> {ip: mac.lower()}; ignora entradas vacías o mal formadas (se avisa, no se corta el arranque)."""
+    confiables = {}
+    for par in (texto or "").split(","):
+        par = par.strip()
+        if not par:
+            continue
+        ip, _, mac = par.partition("=")
+        ip, mac = ip.strip(), mac.strip().lower()
+        if not ip or not mac:
+            print(f"AVISO: entrada inválida en ARP_CONFIABLES: '{par}'", file=sys.stderr)
+            continue
+        try:
+            ipaddress.IPv4Address(ip)
+        except ValueError:
+            print(f"AVISO: '{ip}' en ARP_CONFIABLES no es una IPv4 válida", file=sys.stderr)
+            continue
+        confiables[ip] = mac
+    return confiables
+
+
+CONFIABLES = parsear_confiables(os.environ.get("ARP_CONFIABLES", ""))
 
 
 # ---------------------------------------------------------------- lógica pura (sin red ni procesos): se prueba aparte
@@ -127,7 +158,9 @@ def inyectar(linea):
 
 # ---------------------------------------------------------------- bucle principal
 def vigilar(una_vez=False):
-    estado = {}   # ip -> {"mac": str, "desde": epoch}
+    estado = {ip: {"mac": mac, "desde": 0.0} for ip, mac in CONFIABLES.items()}   # ip -> {"mac": str, "desde": epoch}
+    if estado:
+        print(f"Sembrado con {len(estado)} asociación(es) confiable(s): {estado}")
     print(f"Vigilando ARP spoofing vía ONOS ({ONOS_URL}), sondeo cada {POLL_SEC}s, estable={ESTABLE_SEC}s. Ctrl+C para parar.")
     while True:
         ahora = time.time()
@@ -137,11 +170,12 @@ def vigilar(una_vez=False):
             print(f"AVISO: {e}", file=sys.stderr)
             actuales = None
         if actuales is not None:
+            macs_antes = {ip: info["mac"] for ip, info in estado.items()}   # detectar_cambios ya actualiza `estado` in-place
             for ip, mac, ip_atacante in detectar_cambios(estado, actuales, ahora, ESTABLE_SEC):
                 if not ip_atacante:
                     print(f"SUPLANTACION {ip}: ahora con MAC {mac}, pero no se conoce otra IP de ese host todavia; no se bloquea nada.")
                     continue
-                print(f"SUPLANTACION {ip} (antes {estado.get(ip, {}).get('mac')}): atacante real = {ip_atacante} ({mac})")
+                print(f"SUPLANTACION {ip} (antes {macs_antes.get(ip)}): atacante real = {ip_atacante} ({mac})")
                 try:
                     inyectar(alerta_json(ip, mac, ip_atacante))
                 except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:

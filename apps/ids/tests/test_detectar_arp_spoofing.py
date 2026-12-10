@@ -55,6 +55,32 @@ def test_alerta_json_trae_los_campos_que_exige_normalizar_alerta():
     assert ev["ether"]["src_mac"] == "bb:bb:bb:bb:bb:bb"
 
 
+def test_parsear_confiables_arma_el_diccionario_ip_mac():
+    assert dap.parsear_confiables("10.0.1.254=02:00:5E:00:00:FE, 10.0.2.254=02:00:5e:00:00:fe") == {
+        "10.0.1.254": "02:00:5e:00:00:fe",
+        "10.0.2.254": "02:00:5e:00:00:fe",
+    }
+
+
+def test_parsear_confiables_ignora_entradas_invalidas():
+    assert dap.parsear_confiables("no-es-un-par,  ,256.0.0.1=aa:aa,10.0.1.254=02:00:5e:00:00:fe") == {
+        "10.0.1.254": "02:00:5e:00:00:fe",
+    }
+
+
+def test_parsear_confiables_vacio_no_rompe():
+    assert dap.parsear_confiables("") == {}
+    assert dap.parsear_confiables(None) == {}
+
+
+def test_gateway_sembrado_detecta_suplantacion_desde_el_primer_sondeo():
+    # Simula lo que hace vigilar(): sembrar `estado` con una confiable antes del primer sondeo.
+    estado = {"10.0.1.254": {"mac": "02:00:5e:00:00:fe", "desde": 0.0}}
+    actuales = {"10.0.1.254": "aa:bb:cc:dd:ee:ff", "10.0.1.100": "aa:bb:cc:dd:ee:ff"}  # h1-profesor suplanta al gateway
+    eventos = dap.detectar_cambios(estado, actuales, ahora=1000.0, estable_sec=5)
+    assert eventos == [("10.0.1.254", "aa:bb:cc:dd:ee:ff", "10.0.1.100")]
+
+
 def test_no_se_bloquea_nunca_a_la_victima_cuando_no_hay_atacante_resuelto():
     # Semantica de contrato: si ip_atacante es None, el llamador (vigilar()) no debe inyectar ninguna alerta.
     # Lo verificamos indirectamente: alerta_json con ip_atacante=None pondria src_ip=None, que normalizar_alerta()
