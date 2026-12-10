@@ -17,8 +17,8 @@ uno, qué `sid` espera y en qué VM hay que correrlo.
 | Script | VM | Por qué |
 |---|---|---|
 | `icmp_flood.py`, `udp_flood.py`, `syn_flood.py --modo scan`, `ddos_distribuido.py`, `escaneos_sigilosos.py` | **vm-atacante** | Las reglas que disparan son perimetrales (`EXTERNAL_NET -> HOME_NET`) |
-| `syn_flood.py --modo flood` | **vm-atacante o h1/h2** | Sirve desde los dos; ver la sección de abajo |
-| `c2_simulado.py` | **server** | Las reglas de C2 exigen tráfico `HOME_NET -> EXTERNAL_NET`; solo `server` tiene esa salida |
+| `syn_flood.py --modo flood`, `http_flood.py`, `slowloris.py`, `ssh_brute_force.py`, `http_reconocimiento.py`, `directory_traversal.py`, `http_exploit_attempts.py` | **vm-atacante o h1/h2** | Sirve desde los dos; contra `10.0.0.40:8001-8003` también pasa el filtro de rol de R2 (ver la sección de abajo) |
+| `c2_simulado.py`, `tls_sni.py`, `blacklist_destino.py` | **server** | Las reglas exigen tráfico `HOME_NET -> EXTERNAL_NET`; solo `server` tiene esa salida |
 | `eicar_server.py` (servidor) | **vm-atacante** | Hace de sitio "externo" que responde con el archivo de prueba |
 | `curl` al EICAR (cliente) | **server** | Igual que el C2: tiene que iniciarlo un host interno |
 
@@ -41,10 +41,46 @@ antes de que el espejo lo copie a los sensores. Consecuencia para las pruebas:
   802.1X a la vez); por diseño corre desde vm-atacante, con IP spoofeadas de la propia red externa.
 - **`c2_simulado.py` no sirve desde h1/h2**: no tienen ruta a la red externa, solo `server` la tiene.
 
-En limpio: **todo lo que pide la rúbrica para R4 (DDoS en la intranet) con usuarios reales se reduce al SYN
-flood sobre el puerto permitido.** Es una limitación real de la arquitectura (R2 filtra antes de que R5/el IDS
-vean nada), y vale la pena decirlo así en la presentación: no es que falte una prueba, es que R1/R2 ya bloquean
-esos ataques un paso antes de que lleguen a probarse.
+En limpio: **todo lo que pide la rúbrica para R4 (DDoS en la intranet) con usuarios reales se reduce al tráfico
+TCP sobre el puerto permitido** (SYN flood, HTTP GET/POST flood, Slowloris, SSH Brute Force a un puerto de
+prueba, HTTP Reconnaissance, Directory Traversal y HTTP Exploit Attempts: todos usan TCP hacia
+`10.0.0.40:8001-8003`, así que sí pasan el filtro de R2). Es una limitación real de la arquitectura (R2 filtra
+antes de que R5/el IDS vean nada), y vale la pena decirlo así en la presentación: no es que falte una prueba, es
+que R1/R2 ya bloquean esos ataques un paso antes de que lleguen a probarse.
+
+## Lo que se agregó el 10/12 (gap analysis contra la lista de la rúbrica)
+
+Revisión completa contra `overlays/r5-ids/local.rules`, `tests/security-test/` (un plan de pruebas offline
+anterior, con PCAPs que no se transmiten) y `docs/plan-avance-R5.md`. Lo nuevo:
+
+- **SSH Brute Force** (`ssh_brute_force.py`, sid 9000060): sin sshd real en HOME_NET, se usa el puerto 2222 como
+  puerto de prueba. Suricata no ve el contenido (SSH va cifrado); detección por tasa de conexiones, como fail2ban.
+- **HTTP Reconnaissance** (`http_reconocimiento.py`, sids 9000061/9000062): rutas típicas de escaneo y
+  User-Agent de herramientas conocidas (nikto, gobuster, dirbuster, nmap).
+- **Directory Traversal** (`directory_traversal.py`, sid 9000063): `"../"` en la URI.
+- **HTTP Exploit Attempts** (`http_exploit_attempts.py`, sids 9000064/9000065): SQLi y XSS genéricos en la URI.
+- **Slowloris** (`slowloris.py`, sid 9000066): heurística (conexiones completas + fragmentos de cabecera muy
+  chicos repetidos), no DPI exacto; puede marcar tráfico legítimo con payloads chicos, el umbral es alto a propósito.
+- **HTTP GET/POST Flood** (`http_flood.py`, sids 9000067/9000068): a diferencia de `syn_flood.py` (solo
+  paquetes SYN), esto completa la conexión y repite requests reales — es un vector que el SYN flood no cubre.
+- **TLS SNI** (`tls_sni.py`, sid 9000050, la regla ya existía): ClientHello real con `openssl s_client`, sin
+  craftear el paquete a mano.
+- **Blacklist por destino / C9** (`blacklist_destino.py`, sids 9000053/9000054): lista negra ESTÁTICA de IPs
+  maliciosas. A diferencia del resto de R5 (que bloquea por `IPV4_SRC`, al atacante), esto bloquea por
+  `IPV4_DST`: nadie llega a ese destino. Implementado en `decidir_destino()`
+  (`apps/ids/integrador/integrador.py`); **desactivado por defecto** (hay que fijar la variable de entorno
+  `BLACKLIST_DESTINOS=203.0.113.60/32,203.0.113.61/32` en el integrador para que de verdad instale el DROP, no
+  solo alerte). Es el hueco C9 del plan de avance de R5 (`docs/plan-avance-R5.md`, pendiente desde antes).
+- **Presión TCAM** (`MAX_BLOQUEOS` en `apps/ids/integrador/integrador.py`, 0 = sin límite por defecto): cupo de
+  bloqueos simultáneos. Protege de que un DDoS con muchas IPs de origen falsificadas (`ddos_distribuido.py`)
+  agote la TCAM del switch a través de la propia reacción de R5 (un DROP por cada IP falsa). No existía ninguna
+  defensa para esto; `comparar_estrategias_drop.py` solo mide el costo, no lo limita.
+
+Lo que se decidió **NO** implementar, y por qué (documentarlo cuenta para "rigurosidad del análisis"):
+`tests/security-test/Pruebas-seguridad.md` ya había planeado varios de estos ataques (HTTP Reconnaissance,
+Directory Traversal, HTTP Exploit Attempts, SSH Brute Force) para correr desde h1/h2, pero sus scripts
+(`tests/security-test/scapy-suricata-lab/`) solo generan PCAPs offline: nunca transmiten nada a la red real,
+así que no probaban nada en vivo. Esta carpeta sí transmite (contra el laboratorio, acotado).
 
 ## Uso rápido
 
@@ -57,13 +93,36 @@ sudo python3 ddos_distribuido.py --destino 10.0.0.40 --puerto 8001 --origenes 20
 sudo python3 escaneos_sigilosos.py --destino 10.0.0.10 --modo xmas
 python3 eicar_server.py --puerto 8099 &
 
+python3 ssh_brute_force.py --destino 10.0.0.10 --puerto 2222
+python3 http_reconocimiento.py --destino 10.0.0.40 --puerto 8001 --modo rutas
+python3 directory_traversal.py --destino 10.0.0.40 --puerto 8001
+python3 http_exploit_attempts.py --destino 10.0.0.40 --puerto 8001 --modo sqli
+python3 slowloris.py --destino 10.0.0.40 --puerto 8001 --conexiones 25 --duracion 20
+python3 http_flood.py --destino 10.0.0.40 --puerto 8001 --modo get
+
 # en server
 python3 c2_simulado.py --modo dns
 sudo python3 c2_simulado.py --modo http --destino 203.0.113.103
+python3 tls_sni.py --destino 203.0.113.103 --puerto 443
+python3 blacklist_destino.py --destino 203.0.113.60
 curl -s http://203.0.113.103:8099/ -o /dev/null   # dispara el EICAR (sid 9000052)
 
 # para parar cualquiera que haya quedado corriendo
 bash parar_todo.sh
+```
+
+Para que `blacklist_destino.py` de verdad bloquee (no solo alerte), el integrador necesita, además de la regla
+de `local.rules`:
+
+```bash
+# en el entorno del integrador (docker-compose.yml o systemd del sensor), antes de levantarlo
+export BLACKLIST_DESTINOS="203.0.113.60/32,203.0.113.61/32"
+```
+
+Y para limitar cuántos bloqueos simultáneos instala R5 (presupuesto de TCAM):
+
+```bash
+export MAX_BLOQUEOS=200   # 0 (por defecto) = sin límite, igual que antes
 ```
 
 Después de cualquier prueba que haya bloqueado una IP o MAC: `deploy/vnrt/inspeccion/desbloquear.sh <mac>`

@@ -29,3 +29,37 @@ alert tcp any any -> $HOME_NET any (msg:"LOCAL Escaneo sigiloso Xmas"; flags:FPU
 alert tls $HOME_NET any -> $EXTERNAL_NET any (msg:"LOCAL Conexion TLS a dominio C2 (SNI)"; tls.sni; content:"c2-demo.ejemplo-lab.test"; nocase; classtype:trojan-activity; sid:9000050; rev:1; priority:1;)
 alert dns $HOME_NET any -> any any (msg:"LOCAL Consulta DNS a dominio C2 (demo)"; dns.query; content:"c2-demo.ejemplo-lab.test"; nocase; classtype:trojan-activity; sid:9000051; rev:1; priority:1;)
 alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"LOCAL Archivo EICAR detectado en el cuerpo HTTP (DPI de payload)"; flow:established,to_client; file_data; content:"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"; classtype:trojan-activity; sid:9000052; rev:1; priority:1;)
+
+# C9 (lista negra ESTATICA de IPs maliciosas, R5): ejemplo con dos IPs de prueba (203.0.113.60/61, dentro de $EXTERNAL_NET).
+# Reemplazar por el feed real (las IPs que el curso o el jurado quieran usar como "ya conocidas como maliciosas"). Dispara en
+# cualquier direccion y con cualquier protocolo (alert ip, no solo tcp/udp/icmp): no exige que el trafico coincida con otra
+# firma. El integrador (decidir_destino en integrador.py) bloquea por IPV4_DST solo si ademas BLACKLIST_DESTINOS tiene la
+# misma IP configurada: la regla sola NO basta para que se bloquee, es la doble verificacion de C9.
+alert ip $HOME_NET any -> [203.0.113.60,203.0.113.61] any (msg:"LOCAL Destino en lista negra de IPs maliciosas (C9)"; classtype:trojan-activity; sid:9000053; rev:1; priority:1;)
+alert ip [203.0.113.60,203.0.113.61] any -> $HOME_NET any (msg:"LOCAL Origen en lista negra de IPs maliciosas (C9)"; classtype:trojan-activity; sid:9000054; rev:1; priority:1;)
+
+# SSH Brute Force: no hay sshd real dentro de HOME_NET (los servicios del campus son HTTP en 8001-8105); se usa 2222 como
+# puerto de prueba para esta firma. Suricata no puede ver "Failed password" (SSH va cifrado tras el intercambio de llaves), asi
+# que la deteccion es por TASA de conexiones nuevas, igual que fail2ban: muchos intentos de autenticacion = muchas conexiones.
+alert tcp any any -> $HOME_NET [2222] (msg:"LOCAL SSH Brute Force (conexiones repetidas)"; flags:S; detection_filter:track by_src, count 10, seconds 10; classtype:attempted-recon; sid:9000060; rev:1; priority:2;)
+
+# HTTP Reconnaissance: rutas tipicas de escaneo web y User-Agent de herramientas conocidas (ademas de sqlmap, sid 9000010).
+alert http any any -> $HOME_NET any (msg:"LOCAL HTTP Reconnaissance (ruta de escaneo)"; http.uri; pcre:"/^\/(admin|wp-admin|phpmyadmin|\.git|\.env)/i"; classtype:attempted-recon; sid:9000061; rev:1; priority:2;)
+alert http any any -> $HOME_NET any (msg:"LOCAL HTTP Reconnaissance (User-Agent de escaner)"; http.user_agent; pcre:"/nikto|gobuster|dirbuster|nmap/i"; classtype:attempted-recon; sid:9000062; rev:1; priority:2;)
+
+# Directory Traversal: "../" en la URI (tambien cubre "....//" y variantes simples; no cubre el URL-encoding doble).
+alert http any any -> $HOME_NET any (msg:"LOCAL Directory Traversal"; http.uri; content:"../"; classtype:web-application-attack; sid:9000063; rev:1; priority:1;)
+
+# HTTP Exploit Attempts: patrones genericos de SQLi y XSS en la URI o en el cuerpo del request (ademas del UA de sqlmap, 9000010).
+alert http any any -> $HOME_NET any (msg:"LOCAL HTTP Exploit Attempts (SQLi generico)"; http.uri; pcre:"/(union(\s|%20)+select|or(\s|%20)+1(\s|%20)*=(\s|%20)*1|'(\s|%20)*or(\s|%20)*')/i"; classtype:web-application-attack; sid:9000064; rev:1; priority:1;)
+alert http any any -> $HOME_NET any (msg:"LOCAL HTTP Exploit Attempts (XSS generico)"; http.uri; content:"<script"; nocase; classtype:web-application-attack; sid:9000065; rev:1; priority:1;)
+
+# Slowloris: heuristica, no DPI exacto. El ataque mantiene conexiones completas (flow:established) enviando fragmentos de
+# cabecera muy pequenos (dsize bajo) de forma repetida, para no completar nunca el request y agotar los workers del servidor.
+# Puede marcar trafico legitimo con payloads chicos (ACKs con poco dato); por eso el umbral es alto (20 en 15s) y exige PA.
+alert tcp any any -> $HOME_NET [80,8001:8003,8101:8105] (msg:"LOCAL Slowloris (fragmentos de cabecera repetidos)"; flow:established,to_server; flags:PA; dsize:1-40; detection_filter:track by_src, count 20, seconds 15; classtype:attempted-dos; sid:9000066; rev:1; priority:2;)
+
+# HTTP GET/POST Flood (capa 7): a diferencia del SYN flood (9000003), esto completa la conexion y repite requests reales;
+# por eso necesita su propia firma (http.method), ya que no lleva flags:S en los paquetes que importan.
+alert http any any -> $HOME_NET [80,8001:8003,8101:8105] (msg:"LOCAL HTTP GET Flood"; http.method; content:"GET"; detection_filter:track by_src, count 100, seconds 5; classtype:attempted-dos; sid:9000067; rev:1; priority:1;)
+alert http any any -> $HOME_NET [80,8001:8003,8101:8105] (msg:"LOCAL HTTP POST Flood"; http.method; content:"POST"; detection_filter:track by_src, count 100, seconds 5; classtype:attempted-dos; sid:9000068; rev:1; priority:1;)

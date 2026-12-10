@@ -82,6 +82,21 @@ CORE_DEVICES = [d.strip() for d in os.getenv("CORE_DEVICES", "").split(",") if d
     or [os.getenv("CORE_DEVICE", "of:0000000000000001")]
 CORE_DEVICE  = CORE_DEVICES[0]                                    # compatibilidad con versiones anteriores: primer Core (o el único)
 
+# C9 (pendiente del plan de avance de R5): lista negra ESTATICA de IPs/dominios ya conocidos como maliciosos (un "feed" de IoC).
+# Vacia por defecto: sin esto configurado, el comportamiento es EXACTAMENTE el de antes. Si se define, una alerta cuyo sid este en
+# SIDS_BLACKLIST_DESTINO y cuyo origen o destino caiga en esta lista bloquea esa IP por IPV4_DST en el Core: nadie llega a ese
+# destino, sea quien sea el que lo origine (a diferencia del resto de R5, que siempre bloquea por IPV4_SRC). No cubre dominios que
+# cambian de IP (CDN) ni TLS con SNI cifrado (ECH): solo lo que ya se resolvio a una IP conocida.
+BLACKLIST_DESTINOS = redes("BLACKLIST_DESTINOS", "")
+SIDS_BLACKLIST_DESTINO = {int(x) for x in os.getenv("SIDS_BLACKLIST_DESTINO", "9000053,9000054").split(",") if x.strip()}
+
+# Presupuesto de TCAM: limite de bloqueos simultaneos (entradas DROP en los switches) que R5 esta dispuesto a instalar.
+# 0 (por defecto) = sin limite, el comportamiento de siempre. Con un limite > 0, al alcanzarlo se RECHAZA instalar un bloqueo
+# nuevo (se registra y se descarta la alerta) en vez de desalojar uno existente: desalojar liberaria a un atacante ya bloqueado.
+# Protege de que un DDoS con muchas IPs de origen falsificadas (ver ddos_distribuido.py) agote la TCAM del switch a traves de la
+# propia reaccion de R5 (un DROP por cada IP falsa).
+MAX_BLOQUEOS = int(os.getenv("MAX_BLOQUEOS", "0"))
+
 # Política de bloqueo
 PRIORITY     = int(os.getenv("P_R5", "42000"))     # banda reservada a R5: 41000-44999 (por encima de la sesión R2, 40001; por debajo de R1, 45000)
 MAX_SEVERITY = int(os.getenv("MAX_SEVERITY", "2"))  # solo se actúa sobre alertas con severidad <= este valor (1 = más grave)
@@ -296,14 +311,15 @@ def revocar_sesion(ip, mac=None):
     return None
 
 
-def build_perimeter_rule(ip, device):
-    """Regla de ONOS (un flujo) que descarta el tráfico IPv4 cuyo origen es `ip` en el switch `device`.
+def build_perimeter_rule(ip, device, campo="IPV4_SRC"):
+    """Regla de ONOS (un flujo) que descarta el tráfico IPv4 que tiene a `ip` como origen (`campo="IPV4_SRC"`, el caso de
+    siempre) o como destino (`campo="IPV4_DST"`, solo para C9: la lista negra de destinos).
 
     Prioridad PRIORITY (banda de R5, 41000-44999) y expiración por inactividad a los BLOCK_SEC segundos, así el bloqueo se libera solo
-    cuando el atacante calla. Sin instrucciones = DROP. El selector es exacto (ETH_TYPE IPv4 e IPV4_SRC /32): solo esa IP, no el resto.
-    Solo cubre el tráfico que SALE de `ip`; el que llega hacia ella no se descarta.
+    cuando el atacante (o el destino, en IPV4_DST) calla. Sin instrucciones = DROP. El selector es exacto (ETH_TYPE IPv4 + /32): solo
+    esa IP, no el resto. Con IPV4_SRC solo cubre el tráfico que SALE de `ip`; con IPV4_DST, el que ENTRA hacia `ip`.
     Lanza ValueError si `ip` no es una IPv4 válida (IPv6 incluido): un dato inválido no debe llegar al switch como selector basura."""
-    origen = ipaddress.IPv4Address(ip)
+    direccion = ipaddress.IPv4Address(ip)
     return {
         "priority": PRIORITY,
         "timeout": BLOCK_SEC,                       # expira por inactividad
@@ -312,7 +328,7 @@ def build_perimeter_rule(ip, device):
         "treatment": {"instructions": []},          # sin instrucciones = DROP
         "selector": {"criteria": [
             {"type": "ETH_TYPE", "ethType": "0x0800"},     # solo IPv4
-            {"type": "IPV4_SRC", "ip": f"{origen}/32"},
+            {"type": campo, "ip": f"{direccion}/32"},
         ]},
     }
 
@@ -322,8 +338,10 @@ def regla_drop(device, ip):
     return {"flows": [build_perimeter_rule(ip, device)]}
 
 
-def aplicar(ip, donde):
+def aplicar(ip, donde, campo="IPV4_SRC"):
     """Instala el DROP para `ip` en los switches que correspondan (según `donde`).
+
+    `campo="IPV4_DST"` instala el DROP por destino en vez de por origen (solo lo usa C9, la lista negra de destinos).
 
     Devuelve la tupla (device, flow_id, t_post, t_201):
         device:  deviceId del switch, o varios unidos por coma.
@@ -331,7 +349,7 @@ def aplicar(ip, donde):
         t_post:  instante (epoch) en que se envía el POST.
         t_201:   instante (epoch) en que ONOS confirma la creación."""
     devices = dispositivos_para(ip, donde)                          # I10a / I10b
-    payload = {"flows": [build_perimeter_rule(ip, d) for d in devices]}
+    payload = {"flows": [build_perimeter_rule(ip, d, campo=campo) for d in devices]}
     device = ",".join(devices)
     t_post = time.time()
     if DRY_RUN:
@@ -500,10 +518,32 @@ def decidir(ev):
     return str(res[0]), res[1]
 
 
+def decidir_destino(alerta):
+    """C9: bloqueo preventivo por destino, a partir de la lista negra ESTATICA (BLACKLIST_DESTINOS).
+
+    Si el sid de la alerta esta en SIDS_BLACKLIST_DESTINO y uno de los dos lados (origen o destino) de la alerta cae en
+    BLACKLIST_DESTINOS, devuelve esa IP (la de la lista negra), para bloquearla por IPV4_DST en el Core: nadie debe llegar a
+    ella, sea cliente o servidor de la conversacion. Devuelve None si no aplica (incluida la lista vacia, el caso por defecto)."""
+    if not BLACKLIST_DESTINOS or alerta["sid"] not in SIDS_BLACKLIST_DESTINO:
+        return None
+    for campo in ("dest_ip", "src_ip"):
+        ip = ip4(alerta.get(campo, ""))
+        if ip and en(ip, BLACKLIST_DESTINOS):
+            return str(ip)
+    return None
+
+
+def tcam_lleno(st):
+    """True si ya se alcanzo el presupuesto de TCAM (MAX_BLOQUEOS). 0 (por defecto) = sin limite."""
+    return MAX_BLOQUEOS > 0 and len(st["bloqueadas"]) >= MAX_BLOQUEOS
+
+
 def procesar(ev, st, t_lectura=None):
     """Procesa una alerta EVE: si procede, instala el bloqueo y lo anota en el estado `st`.
 
-    Se ignora lo que no sea una alerta, supere MAX_SEVERITY, no requiera acción o corresponda a una IP ya bloqueada.
+    Se ignora lo que no sea una alerta, supere MAX_SEVERITY, no requiera acción, corresponda a una IP ya bloqueada o se haya
+    alcanzado el presupuesto de TCAM (MAX_BLOQUEOS). Antes de la decision de siempre (por origen) se evalua C9 (decidir_destino):
+    una coincidencia con la lista negra de destinos se bloquea por IPV4_DST y no sigue el resto de esta función.
     `t_lectura` es el instante en que se leyó la línea; se usa para medir la latencia lectura -> 201.
     Propaga `Reintentar` si ONOS no está disponible, para que el bucle principal no avance el offset."""
     alerta = normalizar_alerta(ev)
@@ -513,6 +553,24 @@ def procesar(ev, st, t_lectura=None):
     if accion != ACCION_BLOQUEAR:
         log.debug("alerta %s (severidad %s) no se bloquea: acción %s", alerta["sid"], alerta["severidad"], accion)
         return
+
+    destino = decidir_destino(alerta)
+    if destino is not None:
+        clave = "dst:" + destino
+        if clave in st["bloqueadas"]:          # idempotencia: no se reenvía un destino ya bloqueado
+            return
+        if tcam_lleno(st):
+            log.warning("TCAM al límite (MAX_BLOQUEOS=%d); no se bloquea el destino %s", MAX_BLOQUEOS, destino)
+            return
+        try:
+            device, flow_id, t_post, t_201 = aplicar(destino, "core", campo="IPV4_DST")
+        except Descartar as e:
+            log.error("Regla de lista negra (C9) descartada para %s: %s", destino, e)
+            return
+        t_lectura = t_lectura or t_post
+        st["bloqueadas"][clave] = registrar_incidente(alerta, destino, "core-destino", device, flow_id, t_lectura, t_post, t_201)
+        return
+
     d = decidir(ev)
     if not d:
         return
@@ -522,6 +580,9 @@ def procesar(ev, st, t_lectura=None):
     if donde == "borde" and origen_suplantado(ev, ip):     # no se castiga al dueño legítimo de una IP inventada
         log.warning("SUPLANTACIÓN? %s: la alerta trae MAC %s y ONOS conoce otra; no se bloquea ni se revoca su sesión (%s)",
                     ip, mac_del_evento(ev, ip), ev["alert"].get("signature"))
+        return
+    if tcam_lleno(st):
+        log.warning("TCAM al límite (MAX_BLOQUEOS=%d); no se bloquea %s", MAX_BLOQUEOS, ip)
         return
     try:
         device, flow_id, t_post, t_201 = aplicar(ip, donde)
@@ -535,19 +596,31 @@ def procesar(ev, st, t_lectura=None):
 
 
 def reconciliar(st):
-    """Olvida las IPs cuyo flujo ya no existe en ONOS (expiró por inactividad o se borró a mano con r5ctl).
+    """Olvida las IPs (y los destinos de C9, clave "dst:IP") cuyo flujo ya no existe en ONOS (expiró por inactividad o se
+    borró a mano con r5ctl).
 
     Sin esto, una IP liberada seguiría en la lista del integrador y sus alertas nuevas se ignorarían. Se respeta un periodo de
-    gracia (GRACIA_SEC) para no descartar flujos recién creados que ONOS aún no lista."""
+    gracia (GRACIA_SEC) para no descartar flujos recién creados que ONOS aún no lista. Una entrada normal (por origen) solo se
+    confirma contra flujos IPV4_SRC; una de C9 (prefijo "dst:"), solo contra flujos IPV4_DST: así un bloqueo por origen no
+    "revive" a uno por destino de la misma IP, ni al revés."""
     if DRY_RUN or not st["bloqueadas"]:
         return
     flujos = onos("GET", f"/flows/application/{APP_ID}").json().get("flows", [])
-    activas = {c["ip"].split("/")[0] for f in flujos for c in f["selector"]["criteria"] if c["type"] == "IPV4_SRC"}
+    activas_src, activas_dst = set(), set()
+    for f in flujos:
+        for c in f["selector"]["criteria"]:
+            if c["type"] == "IPV4_SRC":
+                activas_src.add(c["ip"].split("/")[0])
+            elif c["type"] == "IPV4_DST":
+                activas_dst.add(c["ip"].split("/")[0])
     ahora = time.time()
-    for ip, v in list(st["bloqueadas"].items()):
+    for clave, v in list(st["bloqueadas"].items()):
+        es_destino = clave.startswith("dst:")
+        ip = clave[4:] if es_destino else clave
+        activas = activas_dst if es_destino else activas_src
         if ip not in activas and ahora - v.get("t_201", 0) > GRACIA_SEC:
-            del st["bloqueadas"][ip]
-            log.info("LIBERADA %s: su flujo ya no existe en ONOS", ip)
+            del st["bloqueadas"][clave]
+            log.info("LIBERADA %s: su flujo ya no existe en ONOS", clave)
 
 
 def purgar_vencidas(st, ahora=None):

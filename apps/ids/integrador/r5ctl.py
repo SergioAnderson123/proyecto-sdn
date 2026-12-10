@@ -68,7 +68,8 @@ def ip_valida(texto):
 
 
 def flujos_r5():
-    """[(ip, flujo)] de los DROP por IP de origen que pertenecen a R5."""
+    """[(ip, direccion, flujo)] de los DROP de R5: por IP de origen (direccion="origen", el caso de siempre) o, si existen,
+    por IP de destino (direccion="destino", los de C9: la lista negra de IPs/dominios maliciosos)."""
     res = []
     r = peticion("GET", f"/flows/application/{APP_ID}")
     if r.status_code == 404:      # ONOS responde 404 mientras R5 no haya instalado ningún flujo (el appId aún no existe)
@@ -76,10 +77,12 @@ def flujos_r5():
     if r.status_code >= 400:
         sys.exit(f"error: ONOS respondió HTTP {r.status_code}: {r.text[:200]}")
     for f in r.json().get("flows", []):
-        ip = next((c["ip"].split("/")[0] for c in f["selector"]["criteria"] if c["type"] == "IPV4_SRC"), None)
-        if ip:
-            res.append((ip, f))
-    return sorted(res, key=lambda x: x[1].get("life", 0))
+        criterios = {c["type"]: c["ip"].split("/")[0] for c in f["selector"]["criteria"] if c["type"] in ("IPV4_SRC", "IPV4_DST")}
+        if "IPV4_SRC" in criterios:
+            res.append((criterios["IPV4_SRC"], "origen", f))
+        elif "IPV4_DST" in criterios:
+            res.append((criterios["IPV4_DST"], "destino", f))
+    return sorted(res, key=lambda x: x[2].get("life", 0))
 
 
 def alertas_recientes(n):
@@ -119,9 +122,9 @@ def cmd_bloqueos(_):
     if not fl:
         print("Sin bloqueos de R5 en ONOS.")
         return
-    tabla([(ip, NOMBRES.get(f["deviceId"], f["deviceId"]), f["priority"], f.get("packets", 0), f"{f.get('life', 0)} s",
+    tabla([(ip, direccion, NOMBRES.get(f["deviceId"], f["deviceId"]), f["priority"], f.get("packets", 0), f"{f.get('life', 0)} s",
             f"{f.get('timeout', 0)} s" + (" (permanente)" if f.get("isPermanent") else " de inactividad"))
-           for ip, f in fl], ["IP bloqueada", "switch", "prioridad", "paquetes", "vida", "timeout"])
+           for ip, direccion, f in fl], ["IP bloqueada", "por", "switch", "prioridad", "paquetes", "vida", "timeout"])
 
 
 def cmd_alertas(a):
@@ -175,7 +178,7 @@ def cmd_bloquear(a):
 
 def cmd_desbloquear(a):
     ip = ip_valida(a.ip)
-    objetivo = [f for i, f in flujos_r5() if i == ip]
+    objetivo = [f for i, _, f in flujos_r5() if i == ip]
     if not objetivo:
         sys.exit(f"{ip} no está bloqueada por R5.")
     for f in objetivo:

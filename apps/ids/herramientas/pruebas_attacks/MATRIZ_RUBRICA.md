@@ -11,6 +11,15 @@
 | `c2_simulado.py --modo dns` | sid 9000051 (Consulta DNS a dominio C2) | **R3**: "métodos inteligentes para clasificar una sesión/URL/IP como maliciosa" (R5, criterio de implementación) |
 | `c2_simulado.py --modo http` | sid 9000011 (Prueba C2 interno, cabecera) | **R3**: ídem, por cabecera HTTP en vez de DNS |
 | `eicar_server.py` + `curl` | sid 9000052 (EICAR en el cuerpo HTTP) | **R5**: "Tráfico desde/hacia IPs/URLs maliciosas bloqueado eficazmente" — inspección de contenido (DPI), no solo de cabecera |
+| `ssh_brute_force.py` | sid 9000060 (SSH Brute Force) | **R3**: "Proporción de ataques detectados" — detección por tasa de conexiones (fail2ban), sin ver contenido cifrado |
+| `http_reconocimiento.py` | sid 9000061/9000062 (HTTP Reconnaissance) | **R3**: ataque encubierto de reconocimiento, análogo al escaneo de puertos pero en capa 7 |
+| `directory_traversal.py` | sid 9000063 (Directory Traversal) | **R3/R5**: "métodos inteligentes para clasificar... una URL... como maliciosa" — patrón en la URI |
+| `http_exploit_attempts.py` | sid 9000064/9000065 (SQLi/XSS genérico) | **R3/R5**: ídem, patrones de explotación web |
+| `slowloris.py` | sid 9000066 (Slowloris, heurística) | **R4**: "Proporción de tráfico malicioso... identificado" — DoS de aplicación, no volumétrico; distinto del SYN flood |
+| `http_flood.py --modo get/post` | sid 9000067/9000068 (HTTP GET/POST Flood) | **R4**: "tráfico hacia un servidor se dispara" — flood de capa 7 con conexiones completas, que el SYN flood (sid 9000003) no cubre |
+| `tls_sni.py` | sid 9000050 (TLS SNI a dominio C2) | **R3**: igual que `c2_simulado.py` pero por el metadato de TLS (SNI), sin descifrar nada |
+| `blacklist_destino.py` | sid 9000053/9000054 (C9, lista negra de destino) | **R5**: "Configuración de reglas, filtros o listas negras para IPs/URLs maliciosas" (criterio de implementación, 10%) — bloqueo preventivo por `IPV4_DST`, no por el atacante |
+| `MAX_BLOQUEOS` (integrador.py, sin script propio) | no aplica (defensa, no ataque) | **R5**: "Escalabilidad con consideraciones de costo" — presupuesto de TCAM ante un DDoS con muchas IPs de origen falsificadas |
 
 Para cada corrida, el panel de alertas (`apps/ids/herramientas/alertas_filtradas.sh`) o el War Room muestran el
 `sid`, el origen, el destino y la severidad: esa captura es la evidencia que pide el R0 ("Plan de pruebas...

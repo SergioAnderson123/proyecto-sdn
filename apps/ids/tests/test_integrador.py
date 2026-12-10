@@ -456,3 +456,108 @@ def test_i11_clave_rechazada_no_rompe_el_bloqueo_y_avisa(onos, monkeypatch, capl
         integ.procesar(alerta("10.0.0.21", "10.0.1.50"), st)
     assert "10.0.0.21" in st["bloqueadas"] and st["bloqueadas"]["10.0.0.21"]["sesion"] is None
     assert "R5_TOKEN" in caplog.text
+
+
+# ---------- C9: lista negra de destinos (decidir_destino / procesar) ----------
+def alerta_destino(src, dst, sid=9000053, direction="to_server"):
+    return alerta(src, dst, sid=sid, firma="LOCAL Destino en lista negra de IPs maliciosas (C9)", direction=direction)
+
+
+def test_decidir_destino_sin_lista_configurada_no_hace_nada(monkeypatch):
+    monkeypatch.setattr(integ, "BLACKLIST_DESTINOS", [])
+    a = integ.normalizar_alerta(alerta_destino("10.0.0.21", "203.0.113.60"))
+    assert integ.decidir_destino(a) is None
+
+
+def test_decidir_destino_sid_ajeno_no_hace_nada(monkeypatch):
+    monkeypatch.setattr(integ, "BLACKLIST_DESTINOS", [ipaddress.ip_network("203.0.113.60/32")])
+    a = integ.normalizar_alerta(alerta("10.0.0.21", "203.0.113.60", sid=9000002))   # otro sid, no de blacklist
+    assert integ.decidir_destino(a) is None
+
+
+def test_decidir_destino_encuentra_la_ip_en_el_destino(monkeypatch):
+    monkeypatch.setattr(integ, "BLACKLIST_DESTINOS", [ipaddress.ip_network("203.0.113.60/32")])
+    a = integ.normalizar_alerta(alerta_destino("10.0.0.21", "203.0.113.60"))
+    assert integ.decidir_destino(a) == "203.0.113.60"
+
+
+def test_decidir_destino_encuentra_la_ip_en_el_origen(monkeypatch):
+    monkeypatch.setattr(integ, "BLACKLIST_DESTINOS", [ipaddress.ip_network("203.0.113.60/32")])
+    a = integ.normalizar_alerta(alerta_destino("203.0.113.60", "10.0.0.21", sid=9000054))
+    assert integ.decidir_destino(a) == "203.0.113.60"
+
+
+def test_procesar_bloquea_por_destino_con_ipv4_dst(onos, monkeypatch):
+    monkeypatch.setattr(integ, "BLACKLIST_DESTINOS", [ipaddress.ip_network("203.0.113.60/32")])
+    st = estado()
+    integ.procesar(alerta_destino("10.0.0.21", "203.0.113.60"), st)
+    assert "dst:203.0.113.60" in st["bloqueadas"]
+    assert "203.0.113.60" not in st["bloqueadas"]           # no se confunde con un bloqueo por origen
+    post = [c for c in onos.llamadas if c[0] == "POST"]
+    assert len(post) == 1
+    criterios = post[0][2]["json"]["flows"][0]["selector"]["criteria"]
+    assert {"type": "IPV4_DST", "ip": "203.0.113.60/32"} in criterios
+
+
+def test_procesar_destino_es_idempotente(onos, monkeypatch):
+    monkeypatch.setattr(integ, "BLACKLIST_DESTINOS", [ipaddress.ip_network("203.0.113.60/32")])
+    st = estado()
+    for _ in range(5):
+        integ.procesar(alerta_destino("10.0.0.21", "203.0.113.60"), st)
+    assert len([c for c in onos.llamadas if c[0] == "POST"]) == 1
+
+
+def test_reconciliar_no_confunde_bloqueo_por_destino_con_por_origen(onos, monkeypatch):
+    monkeypatch.setattr(integ, "BLACKLIST_DESTINOS", [ipaddress.ip_network("203.0.113.60/32")])
+    st = estado()
+    integ.procesar(alerta_destino("10.0.0.21", "203.0.113.60"), st)
+    onos.flujos = [{"selector": {"criteria": [{"type": "IPV4_DST", "ip": "203.0.113.60/32"}]}}]
+    integ.reconciliar(st)
+    assert "dst:203.0.113.60" in st["bloqueadas"]            # el flujo IPV4_DST sigue existiendo: no se libera
+
+    onos.flujos = []
+    st["bloqueadas"]["dst:203.0.113.60"]["t_201"] = time.time() - integ.GRACIA_SEC - 1
+    integ.reconciliar(st)
+    assert "dst:203.0.113.60" not in st["bloqueadas"]
+
+
+# ---------- MAX_BLOQUEOS: presupuesto de TCAM ----------
+def test_tcam_lleno_sin_limite_nunca_bloquea_mas(monkeypatch):
+    monkeypatch.setattr(integ, "MAX_BLOQUEOS", 0)
+    st = {"bloqueadas": {str(i): {} for i in range(1000)}}
+    assert integ.tcam_lleno(st) is False
+
+
+def test_tcam_lleno_con_limite(monkeypatch):
+    monkeypatch.setattr(integ, "MAX_BLOQUEOS", 2)
+    assert integ.tcam_lleno({"bloqueadas": {"a": {}}}) is False
+    assert integ.tcam_lleno({"bloqueadas": {"a": {}, "b": {}}}) is True
+
+
+def test_procesar_rechaza_nuevo_bloqueo_si_la_tcam_esta_llena(onos, monkeypatch, caplog):
+    monkeypatch.setattr(integ, "MAX_BLOQUEOS", 1)
+    st = estado()
+    integ.procesar(alerta("10.0.1.10", "10.0.0.50"), st)                 # ocupa el único cupo
+    with caplog.at_level("WARNING"):
+        integ.procesar(alerta("10.0.1.11", "10.0.0.50"), st)             # otro atacante: ya no hay cupo
+    assert "10.0.1.10" in st["bloqueadas"] and "10.0.1.11" not in st["bloqueadas"]
+    assert len([c for c in onos.llamadas if c[0] == "POST"]) == 1
+    assert "TCAM" in caplog.text
+
+
+def test_procesar_no_desaloja_un_bloqueo_existente_al_llenarse(onos, monkeypatch):
+    monkeypatch.setattr(integ, "MAX_BLOQUEOS", 1)
+    st = estado()
+    integ.procesar(alerta("10.0.1.10", "10.0.0.50"), st)
+    integ.procesar(alerta("10.0.1.11", "10.0.0.50"), st)
+    assert st["bloqueadas"]["10.0.1.10"]["vence"] > 0                    # el primero sigue intacto
+
+
+def test_tcam_llena_tambien_bloquea_el_rechazo_de_c9(onos, monkeypatch):
+    monkeypatch.setattr(integ, "BLACKLIST_DESTINOS", [ipaddress.ip_network("203.0.113.60/32")])
+    monkeypatch.setattr(integ, "MAX_BLOQUEOS", 1)
+    st = estado()
+    integ.procesar(alerta("10.0.1.10", "10.0.0.50"), st)                 # ocupa el único cupo
+    integ.procesar(alerta_destino("10.0.0.21", "203.0.113.60"), st)
+    assert "dst:203.0.113.60" not in st["bloqueadas"]
+    assert len([c for c in onos.llamadas if c[0] == "POST"]) == 1
