@@ -2,7 +2,7 @@
 
 Guion de comandos para la demostración en vivo de R5. Los nombres de la topología del plan de pruebas son: `host-jhon` = `vm-atacante`, `sw-edge` = `switch-borde`, `host-bob` = `h1-profesor` y `host-alice` = `h2-alumno`.
 
-> Las claves no van en el repositorio. `R5_PASS` (clave del usuario `ubuntu`) y `ONOS_PASS` (clave del usuario `onos` de ONOS) se escriben en la terminal, nunca en un archivo.
+> `R5_PASS` (clave del usuario `ubuntu`) se escribe en la terminal y no va en ningún archivo. `ONOS_PASS` es la clave por defecto de ONOS del laboratorio (`rocks`).
 
 ## 1. Arrancar el War Room (en `switch-borde`)
 
@@ -13,10 +13,10 @@ cd ~/proyecto-sdn-redesign
 ```
 
 ```bash
-read -rsp 'Clave ubuntu: ' R5_PASS && export R5_PASS ONOS_PASS=<clave_ONOS>
+read -rsp 'Clave ubuntu: ' R5_PASS && export R5_PASS ONOS_PASS=rocks
 ```
 
-Aquí `<clave_ONOS>` es un marcador: se escribe la clave real de ONOS **sin los signos `<` y `>`** (bash los lee como redirección y da `syntax error near unexpected token newline`). El comando pide la clave de `ubuntu` sin mostrarla al teclear.
+`rocks` es la clave por defecto de ONOS en el laboratorio. El comando pide la clave de `ubuntu` sin mostrarla al teclear.
 
 ```bash
 python3 apps/warroom/server.py

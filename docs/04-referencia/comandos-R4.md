@@ -2,7 +2,7 @@
 
 Guion de comandos para la demostración en vivo de R4. Nombres de la topología del plan de pruebas: `host-bob` = `h1-profesor` (10.0.1.100) y `host-alice` = `h2-alumno` (10.0.2.100).
 
-> Las claves no van en el repositorio. `R5_PASS` y `ONOS_PASS` se escriben en la terminal, nunca en un archivo.
+> `R5_PASS` (clave de `ubuntu`) se escribe en la terminal y no va en ningún archivo. `ONOS_PASS` es la clave por defecto de ONOS del laboratorio (`rocks`).
 
 ## 1. Túneles y War Room
 
