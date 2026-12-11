@@ -29,6 +29,8 @@ sys.path.insert(0, AQUI)
 import attacks
 import inventory
 import mock_data
+import pruebas
+import runner
 import ssh_manager
 import telemetry
 
@@ -124,6 +126,86 @@ def detener_ataque(origen):
     return True, "detenido"
 
 
+# -------------------------------------------------------------------------------- pruebas del plan (R4 y R5)
+_tarea = {"nombre": None, "corrida": None}      # solo una prueba o recuperacion a la vez
+_resultados = {}                                # clave -> ultimo veredicto, para pintarlo al recargar la pagina
+
+
+def _emitir(linea):
+    difundir("ataque", {"origen": "prueba", "linea": linea})
+
+
+def _ips_bloqueadas():
+    return sorted({d["ip"] for d in (_ultimo_snapshot or {}).get("drops", [])})
+
+
+def _en_segundo_plano(nombre, trabajo, corrida=None):
+    """Ocupa el turno y corre `trabajo` en un hilo. Devuelve (ok, mensaje)."""
+    with _lock_ataques:
+        if _tarea["nombre"]:
+            return False, f"espera a que termine: {_tarea['nombre']}"
+        _tarea.update(nombre=nombre, corrida=corrida)
+
+    def correr():
+        try:
+            trabajo()
+        except Exception as e:                  # se informa en la consola; el turno siempre se libera
+            _emitir(f"ERROR: {e}")
+        finally:
+            with _lock_ataques:
+                _tarea.update(nombre=None, corrida=None)
+            resultado = corrida.resultado if corrida else None
+            if resultado:
+                _resultados[resultado["clave"]] = resultado
+            difundir("prueba_fin", {"resultado": resultado})
+
+    difundir("prueba_inicio", {"nombre": nombre, "clave": corrida.prueba["clave"] if corrida else None})
+    threading.Thread(target=correr, daemon=True).start()
+    return True, "lanzado"
+
+
+def lanzar_prueba(clave):
+    prueba = pruebas.PRUEBAS.get(clave)
+    if not prueba:
+        return False, f"prueba desconocida: {clave}"
+    ya = sorted(pruebas.ips_afectadas(prueba) & set(_ips_bloqueadas()))
+    if ya:
+        return False, f"{', '.join(ya)} sigue bloqueada: pulsa 'Recuperar laboratorio' primero"
+    corrida = runner.Corrida(INV, REMOTO, prueba, _emitir, mock=ESTADO_MOCK)
+    return _en_segundo_plano(f"{prueba['req']} prueba {prueba['n']}", corrida.ejecutar, corrida)
+
+
+def detener_prueba():
+    corrida = _tarea["corrida"]
+    if not corrida:
+        return False, "no hay ninguna prueba en curso"
+    corrida.detener()
+    return True, "detenida"
+
+
+def recuperar_laboratorio():
+    ips = _ips_bloqueadas()
+    return _en_segundo_plano("recuperacion",
+                             lambda: runner.recuperar(INV, REMOTO, _emitir, ips, mock=ESTADO_MOCK))
+
+
+# -------------------------------------------------------------------------------- vistas bajo demanda
+def vista_reglas():
+    reglas = ESTADO_MOCK.reglas_switches() if MOCK else telemetry.reglas_switches(INV)
+    return {"ok": reglas is not None, "switches": reglas or {}}
+
+
+def vista_integrador():
+    if MOCK:
+        return {"sensores": {"node-sec-1": ESTADO_MOCK.log_integrador[-60:], "node-sec-2": []}}
+    return {"sensores": telemetry.logs_integrador(INV, REMOTO)}
+
+
+def vista_sesiones():
+    ses = ESTADO_MOCK.sesiones() if MOCK else telemetry.sesiones(INV)
+    return {"ok": ses is not None, "sesiones": ses or {}}
+
+
 # -------------------------------------------------------------------------------- accion: desbloquear una IP
 def desbloquear(ip):
     """Retira el bloqueo de `ip` (r5ctl desbloquear en un sensor). Accion de escritura, disparada desde el drawer."""
@@ -209,6 +291,14 @@ class Handler(BaseHTTPRequestHandler):
                                       "modo": "mock" if MOCK else "real"})
         if ruta == "/api/snapshot":
             return self._enviar(200, _ultimo_snapshot or _snapshot())
+        if ruta == "/api/pruebas":
+            return self._enviar(200, {"pruebas": pruebas.catalogo(), "resultados": _resultados, "en_curso": _tarea["nombre"]})
+        if ruta == "/api/reglas":
+            return self._enviar(200, vista_reglas())
+        if ruta == "/api/integrador":
+            return self._enviar(200, vista_integrador())
+        if ruta == "/api/sesiones":
+            return self._enviar(200, vista_sesiones())
         if ruta == "/events":
             return self._sse()
         if ruta == "/salud":
@@ -224,6 +314,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._enviar(200 if ok else 400, {"ok": ok, "mensaje": msg})
         if ruta == "/api/ataque/detener":
             ok, msg = detener_ataque(cuerpo.get("origen", ""))
+            return self._enviar(200 if ok else 400, {"ok": ok, "mensaje": msg})
+        if ruta in ("/api/prueba/lanzar", "/api/prueba/detener", "/api/recuperar"):
+            if ruta == "/api/prueba/lanzar":
+                ok, msg = lanzar_prueba(cuerpo.get("clave", ""))
+            elif ruta == "/api/prueba/detener":
+                ok, msg = detener_prueba()
+            else:
+                ok, msg = recuperar_laboratorio()
             return self._enviar(200 if ok else 400, {"ok": ok, "mensaje": msg})
         if ruta == "/api/desbloquear":
             ok, msg = desbloquear(cuerpo.get("ip", ""))

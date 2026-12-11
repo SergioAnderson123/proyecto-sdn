@@ -271,6 +271,8 @@ function conectarSSE() {
   es.addEventListener("ataque", e => lineaConsola(JSON.parse(e.data).linea));
   es.addEventListener("ataque_fin", e => { origenActivo = null; atacando = false; botones(false); actualizarFlujo(); lineaConsola("— fin —", "fin"); });
   es.addEventListener("aviso", e => toast(JSON.parse(e.data).texto));
+  es.addEventListener("prueba_inicio", () => pruebaInicio());                 // pruebas.js
+  es.addEventListener("prueba_fin", e => pruebaFin(JSON.parse(e.data)));
 }
 function vivo(ok) {
   const l = document.getElementById("live");
@@ -496,10 +498,10 @@ function reglaHtml(d) {
 
 // ---------------------------------------------------------------- pestañas y botones de la tabla
 function verTab(nombre) {
-  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("sel", b.dataset.tab === nombre));
+  document.querySelectorAll(".tabs button[data-tab]").forEach(b => b.classList.toggle("sel", b.dataset.tab === nombre));
   ["consola", "alertas", "historial"].forEach(t => document.getElementById("tab-" + t).classList.toggle("oculto", t !== nombre));
 }
-document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => verTab(b.dataset.tab)));
+document.querySelectorAll(".tabs button[data-tab]").forEach(b => b.addEventListener("click", () => verTab(b.dataset.tab)));
 document.getElementById("drops").addEventListener("click", ev => { const b = ev.target.closest("button[data-ip]"); if (b) desbloquearIP(b.dataset.ip); });
 
 // ---------------------------------------------------------------- toast

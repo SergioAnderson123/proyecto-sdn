@@ -35,7 +35,22 @@
   <main>
     <aside class="lateral">
       <div class="tarjeta glass lanzador">
-        <h2>⚡ Lanzador de ataques</h2>
+        <h2>⚡ Pruebas y ataques</h2>
+        <div id="lanzador-tabs" class="tabs">
+          <button data-l="R5" class="sel">Pruebas R5</button>
+          <button data-l="R4">Pruebas R4</button>
+          <button data-l="libre">Libre</button>
+        </div>
+        <div id="zona-pruebas">
+          <div id="lista-pruebas"></div>
+          <div id="detalle-prueba"></div>
+          <div class="botones">
+            <button id="btn-prueba" class="btn-lanzar" onclick="lanzarPrueba()">▶ LANZAR PRUEBA</button>
+            <button id="btn-prueba-stop" class="btn-stop" onclick="pararPrueba()" disabled>■ STOP</button>
+          </div>
+          <button id="btn-recuperar" class="btn-recuperar" onclick="recuperarLab()">↺ Recuperar laboratorio</button>
+        </div>
+        <div id="zona-libre" class="oculto">
         <div class="dos-campos">
           <div class="campo"><label>VM ORIGEN</label><select id="origen"></select></div>
           <div class="campo"><label>IP DESTINO</label><input id="destino" class="mono" placeholder="10.0.0.10"></div>
@@ -45,6 +60,7 @@
         <div class="botones">
           <button id="btn-lanzar" class="btn-lanzar" onclick="lanzar()">▶ LANZAR</button>
           <button id="btn-stop" class="btn-stop" onclick="detener()" disabled>■ STOP</button>
+        </div>
         </div>
       </div>
       <div class="tarjeta glass">
@@ -59,6 +75,15 @@
 
     <section class="centro">
       <div class="mapa glass">
+        <div id="vistas" class="tabs vistas">
+          <button data-v="mapa" class="sel">Topología</button>
+          <button data-v="reglas">Reglas de switches</button>
+          <button data-v="integrador">Integrador en vivo</button>
+          <button data-v="sesiones">Sesiones 802.1X</button>
+        </div>
+        <div id="vista-reglas" class="vista oculto"></div>
+        <div id="vista-integrador" class="vista oculto"></div>
+        <div id="vista-sesiones" class="vista oculto"></div>
         <svg id="svg" viewBox="0 0 1470 620" preserveAspectRatio="xMidYMid meet">
           <defs>
             <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
@@ -123,5 +148,6 @@
   </main>
 </div>
 <script src="/static/app.js"></script>
+<script src="/static/pruebas.js"></script>
 </body>
 </html>

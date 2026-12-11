@@ -289,3 +289,120 @@ def _docker_ps(inv, remoto, nombre_vm):
             if len(partes) >= 2 and partes[1].lower().startswith("up"):
                 arriba.add(partes[0])
     return {c: ("up" if c in arriba else "down") for c in esperados}
+
+
+# ---------------------------------------------------------------- reglas de los switches, sesiones e integrador
+def _onos(inv, ruta, metodo="GET", timeout=8):
+    """Peticion a ONOS probando cada URL del inventario. Devuelve el cuerpo (str) o None si ninguna respondio."""
+    import os
+    onos = inv.get("onos", {})
+    password = os.environ.get(onos.get("password_env", "ONOS_PASS"), "")
+    cred = base64.b64encode(f"{onos.get('usuario', 'onos')}:{password}".encode()).decode()
+    for url in onos.get("urls", []):
+        try:
+            req = urllib.request.Request(url + ruta, method=metodo, headers={"Authorization": f"Basic {cred}"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read().decode("utf-8", "replace")
+        except Exception:
+            continue
+    return None
+
+
+def _accion_str(instr):
+    """Instrucciones de un flujo ONOS en texto corto: 'DROP', 'OUTPUT 3', 'GOTO tabla 20'..."""
+    partes = []
+    for i in instr:
+        t = i.get("type")
+        if t == "OUTPUT":
+            partes.append(f"OUTPUT {i.get('port')}")
+        elif t == "TABLE":
+            partes.append(f"GOTO {i.get('tableId')}")
+        elif t == "GROUP":
+            partes.append(f"GRUPO {i.get('groupId')}")
+        elif t == "L2MODIFICATION":
+            partes.append(i.get("subtype", "L2").replace("_", " "))
+        elif t == "L3MODIFICATION":
+            partes.append(i.get("subtype", "L3").replace("_", " "))
+        elif t != "NOACTION":
+            partes.append(str(t))
+    return ", ".join(partes) or "DROP"
+
+
+def clasificar_regla(prioridad, accion, app):
+    """bloqueo (R5/R4 o lista negra de sesion) | espejo (copia al IDS) | red (todo lo demas)."""
+    if accion == "DROP" and prioridad in (42000, 45000):
+        return "bloqueo"
+    if "r5" in (app or "") and accion != "DROP":
+        return "espejo"
+    return "red"
+
+
+def reglas_switches(inv):
+    """{switch: [regla]} con todas las reglas instaladas, ordenadas por tabla y prioridad. None si ONOS no responde."""
+    salida = {}
+    for nombre, v in inv.get("vms", {}).items():
+        dev = v.get("device")
+        if not dev:
+            continue
+        cuerpo = _onos(inv, f"/flows/{urllib.parse.quote(dev, safe=':')}")
+        if cuerpo is None:
+            return None
+        filas = []
+        for f in json.loads(cuerpo).get("flows", []):
+            accion = _accion_str(f.get("treatment", {}).get("instructions", []))
+            app = f.get("appId", "")
+            filas.append({"tabla": f.get("tableId", 0), "prioridad": f.get("priority", 0), "accion": accion, "app": app,
+                          "paquetes": f.get("packets", 0), "bytes": f.get("bytes", 0), "estado": f.get("state"),
+                          "match": [_criterio_str(c) for c in f.get("selector", {}).get("criteria", [])],
+                          "tipo": clasificar_regla(f.get("priority", 0), accion, app)})
+        salida[nombre] = sorted(filas, key=lambda r: (r["tabla"], -r["prioridad"]))
+    return salida
+
+
+def sesiones(inv):
+    """{mac: sesion} del Policy Mapper, o None si no responde."""
+    urls = inv.get("policy_mapper") or ["http://192.168.201.2:5000"]
+    for url in ([urls] if isinstance(urls, str) else urls):
+        cuerpo = _http(f"{url}/sessions")
+        if cuerpo:
+            try:
+                return {k.lower(): v for k, v in json.loads(cuerpo).get("sessions", {}).items()}
+            except ValueError:
+                continue
+    return None
+
+
+def logs_integrador(inv, remoto, cola=60, desde_s=None):
+    """{sensor: [lineas]} del log del contenedor r5-integrador de cada sensor."""
+    opcion = f"--since {int(desde_s)}s" if desde_s else f"--tail {int(cola)}"
+    salida = {}
+    for nombre, v in inv.get("vms", {}).items():
+        if v.get("rol") == "seguridad" and v.get("ip"):
+            rc, out = remoto.correr(v["ip"], f"docker logs {opcion} r5-integrador 2>&1", timeout=15, como_raiz=True)
+            salida[nombre] = out.splitlines() if rc == 0 else [f"(sin acceso al integrador: {(out or '').strip()[:120]})"]
+    return salida
+
+
+def borrar_bloqueos_por_mac(inv, macs):
+    """Borra las reglas 45000 cuyo origen sea una de `macs` (lo mismo que desbloquear.sh). -> [(mac, device)]."""
+    cuerpo = _onos(inv, "/flows", timeout=15)
+    quitadas = []
+    for f in json.loads(cuerpo).get("flows", []) if cuerpo else []:
+        origen = [c.get("mac", "").lower() for c in f.get("selector", {}).get("criteria", []) if c.get("type") == "ETH_SRC"]
+        if f.get("priority") == 45000 and origen and origen[0] in macs:
+            if _onos(inv, f"/flows/{f['deviceId']}/{f['id']}", "DELETE") is not None:
+                quitadas.append((origen[0], f["deviceId"]))
+    return quitadas
+
+
+def olvidar_hosts_suplantados(inv, macs):
+    """Tras el ARP spoofing ONOS recuerda al equipo con la IP del gateway (10.0.x.254): se borra ese host."""
+    cuerpo = _onos(inv, "/hosts")
+    olvidados = []
+    for h in json.loads(cuerpo).get("hosts", []) if cuerpo else []:
+        mac = (h.get("mac") or "").lower()
+        if mac in macs and any(ip.endswith(".254") for ip in h.get("ipAddresses", [])):
+            _, _, vlan = h.get("id", "/None").partition("/")
+            if _onos(inv, f"/hosts/{h['mac']}/{vlan or 'None'}", "DELETE") is not None:
+                olvidados.append(mac)
+    return olvidados

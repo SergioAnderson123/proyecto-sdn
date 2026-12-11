@@ -58,6 +58,27 @@ class Remoto:
             return None, str(e)
         return p.returncode, (p.stdout + p.stderr)
 
+    def escribir(self, ip, ruta, contenido, timeout=20):
+        """Copia `contenido` a `ruta` en la VM (por stdin, sin scp). Devuelve (rc, salida)."""
+        carpeta = ruta.rsplit("/", 1)[0]
+        cmd = self._base(ip) + [f"mkdir -p {shlex.quote(carpeta)} && cat > {shlex.quote(ruta)}"]
+        try:
+            p = subprocess.run(cmd, input=contenido, capture_output=True, text=True, encoding="utf-8",
+                               timeout=timeout, env=self._entorno())
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return None, str(e)
+        return p.returncode, (p.stdout + p.stderr)
+
+    def abrir(self, ip, remoto, como_raiz=False):
+        """Lanza `remoto` en `ip` y devuelve el Popen para leer su salida linea por linea."""
+        cmd = self._base(ip) + [self._raiz(remoto) if como_raiz else remoto]
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace", bufsize=1, env=self._entorno())
+        if como_raiz:
+            proc.stdin.write(self.clave + "\n")
+        proc.stdin.close()
+        return proc
+
     def vivo(self, ip, timeout=8):
         """True si la VM responde por SSH (para el estado UP/DOWN del nodo). Nunca lanza: un fallo es DOWN."""
         if not ip:

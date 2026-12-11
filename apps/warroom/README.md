@@ -36,7 +36,7 @@ que **no tienes que copiar ni editar nada**. Las VMs sin IP de gestión (`sw-cor
 1. Trae lo último y prepara las claves (NO van en el repo). El acceso a los sensores es por contraseña, como el
    tablero, así que necesitas `sshpass`:
    ```bash
-   cd ~/proyecto-sdn && git pull
+   cd ~/proyecto-sdn-redesign && git pull      # en switch-borde el codigo de arch-v2 esta en esta carpeta
    sudo apt-get install -y sshpass          # si falta
    export R5_PASS='la-clave-de-ubuntu'      # sudo/SSH remoto (docker exec, r5ctl, nmap, hping3...)
    export ONOS_PASS='la-clave-de-onos'      # ONOS REST (/cluster); por defecto del lab suele ser "rocks"
@@ -71,6 +71,15 @@ Para usar otras IPs (p. ej. completar las de los cores/hosts, o correrlo en otra
    `r5ctl bloqueos` en un sensor (el mismo origen que usa el tablero de R5, con los nombres amigables de switch).
 4. **Salud y telemetría** — estado del clúster ONOS (`/cluster`), contenedores de cada sensor (`docker ps`) y
    métricas del `r5-exporter` (`:9108/metrics`): alertas por minuto, paquetes capturados, tiempo de bloqueo.
+
+## Pruebas del plan y vistas en vivo
+
+- **Pruebas R5 / R4** (panel izquierdo): las 15 y 7 pruebas del plan, cada una desde su VM, con los scripts de
+  `apps/ids/herramientas/pruebas_attacks` copiados antes de lanzar. Al terminar lee el log del integrador y da el
+  veredicto (firma esperada, otra firma o sin bloqueo). La 11 a la 15 necesitan la lista negra de destinos en los
+  sensores y la 15 además `MAX_BLOQUEOS=1`.
+- **Recuperar laboratorio:** quita los DROP de R5 y las reglas 45000 de h1/h2, y vuelve a autenticarlos.
+- **Vistas del centro:** reglas de cada switch (ONOS), log del integrador de ambos sensores y sesiones 802.1X.
 
 ## Pantalla
 
