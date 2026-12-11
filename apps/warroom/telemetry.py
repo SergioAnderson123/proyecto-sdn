@@ -246,7 +246,8 @@ def _estado_cluster_onos(inv):
                     # es la VM a la que se le acaba de preguntar.
                     nombre = ip_a_nombre.get(urllib.parse.urlsplit(url).hostname)
                 if nombre:
-                    activos[nombre] = (nd.get("status") == "READY" or nd.get("state") == "READY")
+                    # tras un reinicio brusco ONOS puede quedarse en ACTIVE (sirve igual: switches, apps y flujos funcionan)
+                    activos[nombre] = (nd.get("status") in ("READY", "ACTIVE") or nd.get("state") in ("READY", "ACTIVE"))
             if activos:
                 return activos
     return {}

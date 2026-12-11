@@ -46,4 +46,19 @@ def requiere_scapy():
         import scapy.all as scapy  # noqa: F401
     except ImportError:
         sys.exit("falta scapy: sudo apt-get install -y python3-scapy")
+    _precargar_arp(scapy)
     return scapy
+
+
+def _precargar_arp(scapy):
+    """scapy resuelve la MAC del siguiente salto por su cuenta (no lee la tabla ARP del sistema) y, si nadie contesta su
+    pregunta, envia en difusion ("Mac address to reach destination not found"). El gateway virtual 203.0.113.254 solo
+    existe como entrada ARP permanente en vm-atacante: se copian a la cache de scapy las vecinas que el kernel ya conoce."""
+    try:
+        with open("/proc/net/arp", encoding="utf-8") as f:
+            for linea in f.read().splitlines()[1:]:
+                ip, _tipo, banderas, mac = linea.split()[:4]
+                if int(banderas, 16) & 0x2 and mac != "00:00:00:00:00:00":
+                    scapy.conf.netcache.arp_cache[ip] = mac
+    except (OSError, ValueError, AttributeError):
+        pass       # sin /proc/net/arp (otro sistema) o sin esa cache: scapy se comporta como antes
