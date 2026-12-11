@@ -511,6 +511,7 @@ async def ver_sesiones():
                 "vlan": ses.vlan,
                 "rol": ses.rol,
                 "flow_id": ses.flow_id,
+                "session_id": ses.session_id,
                 "metodo": ses.metodo,
                 "expira": ses.expira,
                 "base": ses.base.username if ses.base else None,   # ascenso por el portal: sesion 802.1X del equipo que reemplaza

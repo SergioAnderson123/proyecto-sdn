@@ -9,6 +9,7 @@ import json
 import os
 import stat
 import tempfile
+import uuid
 from typing import Dict, List, Optional
 
 
@@ -25,6 +26,8 @@ class ActiveSession:
     expira: Optional[float] = None   # instante (time.time()) en que vence; None = no vence
     base: Optional["ActiveSession"] = None   # ascenso por el portal: la sesion 802.1X del equipo que esta reemplaza (se restaura al cerrar o vencer)
     excepcion_flow_ids: List[str] = field(default_factory=list)   # flujos de excepciones.py (panel de administracion) de esta sesion
+
+    session_id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
 
 class SessionManager:
@@ -44,6 +47,7 @@ class SessionManager:
             "vlan": s.vlan, "rol": s.rol, "flow_id": s.flow_id, "metodo": s.metodo,
             "expira": s.expira, "base": SessionManager._a_dict(s.base) if s.base else None,
             "excepcion_flow_ids": list(s.excepcion_flow_ids),
+            "session_id": s.session_id,
         }
 
     @staticmethod
@@ -54,6 +58,7 @@ class SessionManager:
             port=str(d["port"]), vlan=int(d["vlan"]), rol=str(d["rol"]),
             flow_id=str(d["flow_id"]) if d.get("flow_id") is not None else None,
             metodo=str(d.get("metodo", "802.1X")),
+            session_id=str(d.get("session_id") or uuid.uuid4().hex),
             expira=float(d["expira"]) if d.get("expira") is not None else None,
             base=base, excepcion_flow_ids=[str(x) for x in d.get("excepcion_flow_ids", [])],
         )
