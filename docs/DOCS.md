@@ -142,6 +142,7 @@ cd deploy/vnrt && ./lanzar.sh
 | [`panel-admin.md`](../01-arquitectura/panel-admin.md) | UI: roles, permisos, cuentas, excepciones |
 | [`vigilante.md`](../01-arquitectura/vigilante.md) | Reenvío proactivo + watchdog caída enlace |
 | [`certificados-escalabilidad.md`](../01-arquitectura/certificados-escalabilidad.md) | PKI EAP-TLS, CA, renovación, límites |
+| [`Escalabilidad_R2_calculo_reglas.docx`](../01-arquitectura/Escalabilidad_R2_calculo_reglas.docx) | R2: cálculo de reglas y escalado por nodos, recursos críticos, sesiones activas y nuevas (análisis teórico, tope 8000 por switch) |
 
 ### `02-despliegue/` — Guías operativas (el "cómo")
 
@@ -179,7 +180,6 @@ cd deploy/vnrt && ./lanzar.sh
 |---------|-----------|
 | [`avance-01-roles.md`](../05-entregables/avance-01-roles.md) | Roles del equipo (Avance 1) |
 | [`entrega-1/`](../05-entregables/entrega-1/) | Enunciado + presentación parcial 1 |
-| [`entrega-2/Escalabilidad_R2_calculo_reglas.docx`](../05-entregables/entrega-2/Escalabilidad_R2_calculo_reglas.docx) | Escalabilidad de R2: cálculo de reglas por nodos, recursos críticos, sesiones activas y nuevas (análisis teórico, tope 8000 por switch) |
 | [`prompt-copilot-repos-ataques.md`](../05-entregables/prompt-copilot-repos-ataques.md) | Prompt generación ataques R5 |
 
 ---
