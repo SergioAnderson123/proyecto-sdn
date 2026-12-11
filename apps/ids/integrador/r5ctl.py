@@ -122,9 +122,12 @@ def cmd_bloqueos(_):
     if not fl:
         print("Sin bloqueos de R5 en ONOS.")
         return
-    tabla([(ip, direccion, NOMBRES.get(f["deviceId"], f["deviceId"]), f["priority"], f.get("packets", 0), f"{f.get('life', 0)} s",
-            f"{f.get('timeout', 0)} s" + (" (permanente)" if f.get("isPermanent") else " de inactividad"))
-           for ip, direccion, f in fl], ["IP bloqueada", "por", "switch", "prioridad", "paquetes", "vida", "timeout"])
+    # "por" (direccion) va al FINAL de la fila a propósito: apps/warroom/telemetry.py parsea esta salida con una
+    # expresión regular que no ancla el final de línea, asumiendo el orden "ip switch prioridad paquetes vida s..."
+    # desde el principio; una columna nueva insertada ANTES de "switch" rompería ese parseo.
+    tabla([(ip, NOMBRES.get(f["deviceId"], f["deviceId"]), f["priority"], f.get("packets", 0), f"{f.get('life', 0)} s",
+            f"{f.get('timeout', 0)} s" + (" (permanente)" if f.get("isPermanent") else " de inactividad"), direccion)
+           for ip, direccion, f in fl], ["IP bloqueada", "switch", "prioridad", "paquetes", "vida", "timeout", "por"])
 
 
 def cmd_alertas(a):
