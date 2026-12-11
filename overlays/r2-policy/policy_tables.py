@@ -29,6 +29,7 @@ import yaml
 
 import excepciones
 import roles_propios
+import servicios_propios
 
 try:
     from plan_arboles import NOMBRES as _NOMBRES_SWITCHES   # dpid -> nombre corto (core-1, acc-1, borde...); opcional
@@ -74,6 +75,8 @@ def cargar_politica(ruta: Optional[str] = None) -> dict:
         p.setdefault(clave, {} if clave != "rules" else [])
     archivo_roles = roles_propios.ruta(ruta)
     roles_propios.aplicar(p, roles_propios.leer(archivo_roles), roles_propios.leer_ajustes(archivo_roles))   # roles y ajustes hechos desde el panel (roles.yaml)
+    archivo_servicios = servicios_propios.ruta(ruta)
+    servicios_propios.aplicar(p, servicios_propios.leer(archivo_servicios))   # servicios dados de alta desde el panel (servicios.yaml)
     # Excepciones por cuenta (excepciones.py): su propio archivo junto a policy.yaml. Si no existe, no hay excepciones y la política
     # queda igual que antes. Si existe y está mal, se rechaza ENTERA (ExcepcionesInvalidas): nunca una política a medias.
     datos = excepciones.leer(excepciones.ruta_excepciones(ruta))

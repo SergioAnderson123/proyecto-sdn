@@ -26,6 +26,7 @@ import ldap_admin
 import policy_tables
 import portal_auth
 import roles_propios
+import servicios_propios
 from session_manager import ActiveSession, session_store
 
 app = FastAPI(title="SDN Zero Trust Policy Mapper")
@@ -1360,6 +1361,10 @@ def _ruta_roles() -> str:
     return roles_propios.ruta(policy_tables.POLICY_PATH)
 
 
+def _ruta_servicios() -> str:
+    return servicios_propios.ruta(policy_tables.POLICY_PATH)
+
+
 def _grupo_de_rol(rol: str) -> Optional[str]:
     """Grupo LDAP donde va una cuenta o un equipo de ese rol (None si el panel no puede asignarlo)."""
     fijos = {"docente": "profesor", "invitado": "invitado", "alumno": "alumno"}
@@ -1398,17 +1403,25 @@ async def _cerrar_sesiones_de(usuario: str, motivo: str) -> int:
     return cerradas
 
 
-async def _rehacer_tabla(tabla: int) -> None:
-    """Borra los flujos de R2 de la tabla de un rol y reinstala los que la política pida ahora (la sincronización solo añade)."""
+async def _rehacer_tablas(tablas) -> None:
+    """Borra los flujos de R2 de esas tablas de rol y reinstala lo que la política pida ahora (una sola sincronización)."""
+    tablas = {int(t) for t in tablas}
+    if not tablas:
+        return
     async with httpx.AsyncClient() as client:
         try:
             r = await client.get(f"{ONOS_BASE_URL}/flows/application/{policy_tables.APP_ID}", auth=ONOS_AUTH, timeout=5.0)
-            viejos = [f for f in (r.json().get("flows", []) if r.status_code == 200 else []) if int(f.get("tableId", -1)) == tabla]
+            viejos = [f for f in (r.json().get("flows", []) if r.status_code == 200 else []) if int(f.get("tableId", -1)) in tablas]
         except (httpx.RequestError, ValueError):
             viejos = []
     for f in viejos:
         await eliminar_flujo_onos(f["deviceId"], f["id"])
     await _sincronizar_tablas(forzar=True)
+
+
+async def _rehacer_tabla(tabla: int) -> None:
+    """Borra los flujos de R2 de la tabla de un rol y reinstala los que la política pida ahora (la sincronización solo añade)."""
+    await _rehacer_tablas({tabla})
 
 
 class RolPropio(BaseModel):
@@ -1515,7 +1528,56 @@ async def panel_restaurar_rol(rol: str, usuario_panel: str = Depends(_verificar_
 @app.get("/policy/propios")
 async def politica_propios():
     """Lo que el panel guardó (roles propios y ajustes): lo necesita el comparador de flujos del panel. Solo lectura, sin datos de personas."""
-    return {"roles": roles_propios.leer(_ruta_roles()), "ajustes": roles_propios.leer_ajustes(_ruta_roles())}
+    return {"roles": roles_propios.leer(_ruta_roles()), "ajustes": roles_propios.leer_ajustes(_ruta_roles()),
+            "servicios": servicios_propios.leer(_ruta_servicios())}
+
+
+class ServicioPropio(BaseModel):
+    ip: str
+    tcp: int
+    acceso: List[str]
+
+
+@app.get("/panel/servicios")
+async def panel_servicios(usuario_panel: str = Depends(_verificar_panel)):
+    """Servicios propios (ya desplegados en algún host, registrados desde el panel) y los roles a los que se les puede dar acceso."""
+    propios = servicios_propios.leer(_ruta_servicios())
+    return {"servicios": [dict(d, nombre=n) for n, d in sorted(propios.items())],
+            "roles": servicios_propios.roles_elegibles(POLITICA)}
+
+
+@app.post("/panel/servicios/{nombre}")
+async def panel_guardar_servicio(nombre: str, s: ServicioPropio, usuario_panel: str = Depends(_verificar_panel)):
+    """Registra (o reemplaza) un servicio ya desplegado y rehace las tablas de los roles con acceso. No levanta nada:
+    el servicio debe existir ya en esa ip/puerto; esto solo le dice a R2 que existe y quién puede llegar a él."""
+    global POLITICA
+    propios = servicios_propios.leer(_ruta_servicios())
+    try:
+        propios[nombre] = servicios_propios.definir(POLITICA, propios, nombre, s.ip, s.tcp, s.acceso)
+    except servicios_propios.ServicioInvalido as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    servicios_propios.guardar(_ruta_servicios(), propios)
+    POLITICA = policy_tables.cargar_politica()
+    tablas = {int(POLITICA["roles"][r]["tabla"]) for r in propios[nombre]["acceso"] if r in POLITICA["roles"]}
+    await _rehacer_tablas(tablas)
+    eventos.registrar("admitido", usuario_panel,
+                       detalle=f"Panel: servicio {nombre} ({s.ip}:{s.tcp}) -> {propios[nombre]['acceso']}", rol="superadmin")
+    return {"status": "ok", "servicio": dict(propios[nombre], nombre=nombre)}
+
+
+@app.delete("/panel/servicios/{nombre}")
+async def panel_borrar_servicio(nombre: str, usuario_panel: str = Depends(_verificar_panel)):
+    global POLITICA
+    propios = servicios_propios.leer(_ruta_servicios())
+    if nombre not in propios:
+        raise HTTPException(status_code=404, detail="Ese servicio no existe o no se creó desde el panel")
+    acceso = propios.pop(nombre)["acceso"]
+    servicios_propios.guardar(_ruta_servicios(), propios)
+    POLITICA = policy_tables.cargar_politica()
+    tablas = {int(POLITICA["roles"][r]["tabla"]) for r in acceso if r in POLITICA["roles"]}
+    await _rehacer_tablas(tablas)
+    eventos.registrar("admitido", usuario_panel, detalle=f"Panel: borra el servicio {nombre}", rol="superadmin")
+    return {"status": "ok"}
 
 
 @app.get("/policy/efectiva")

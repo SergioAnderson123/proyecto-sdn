@@ -71,6 +71,7 @@
       <button data-tab="sesiones" class="activo">Sesiones</button>
       <button data-tab="eventos">Eventos</button>
       <button data-tab="permisos">Permisos por usuario</button>
+      <button data-tab="servicios">Servicios</button>
       <button data-tab="validacion">Validación visual</button>
     </div>
 
@@ -121,6 +122,33 @@
         <table>
           <thead><tr><th>Usuario</th><th>Servicios</th><th>Motivo</th><th>Vence</th><th></th></tr></thead>
           <tbody id="tabla-permisos"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-servicios" class="oculto">
+      <div class="card">
+        <h2>Registrar servicio</h2>
+        <p class="muted" style="font-size:13px;margin-top:-6px">El servicio ya debe estar corriendo en esa IP/puerto;
+          esto solo le dice a R2 que existe y qué roles pueden llegar a él. No instala nada en el host.</p>
+        <div class="fila">
+          <div><label>Nombre</label><input id="servicio-nombre" placeholder="p. ej. laboratorio_virtual"></div>
+          <div><label>IP</label><input id="servicio-ip" placeholder="10.0.0.50"></div>
+          <div><label>Puerto TCP</label><input id="servicio-tcp" type="number" min="1" max="65535" placeholder="8110"></div>
+        </div>
+        <div class="fila" style="margin-top:8px">
+          <div><label>Roles con acceso</label><select id="servicio-acceso" multiple size="4"></select></div>
+          <div style="flex:0"><button id="servicio-guardar">Registrar</button></div>
+        </div>
+        <div id="servicio-error" class="error oculto"></div>
+      </div>
+      <div class="card">
+        <h2>Servicios registrados desde el panel</h2>
+        <button class="secundario" id="refrescar-servicios">Actualizar</button>
+        <div style="height:10px"></div>
+        <table>
+          <thead><tr><th>Nombre</th><th>IP</th><th>Puerto</th><th>Acceso</th><th></th></tr></thead>
+          <tbody id="tabla-servicios"></tbody>
         </table>
       </div>
     </section>
@@ -199,10 +227,11 @@ document.getElementById("boton-salir").onclick = async () => {
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.remove("activo"));
   b.classList.add("activo");
-  ["sesiones", "eventos", "permisos", "validacion"].forEach(t =>
+  ["sesiones", "eventos", "permisos", "servicios", "validacion"].forEach(t =>
     document.getElementById("tab-" + t).classList.toggle("oculto", t !== b.dataset.tab));
   if (b.dataset.tab === "eventos") cargarEventos();
   if (b.dataset.tab === "permisos") cargarPermisos();
+  if (b.dataset.tab === "servicios") cargarServicios();
   if (b.dataset.tab === "validacion") cargarSwitches();
 });
 
@@ -265,6 +294,41 @@ document.getElementById("permiso-guardar").onclick = async () => {
     document.getElementById("permiso-motivo").value = "";
     document.getElementById("permiso-hasta").value = "";
     cargarPermisos();
+  } catch (e) { err.textContent = e.message; err.classList.remove("oculto"); }
+};
+
+async function cargarServicios() {
+  const datos = await api("/panel/servicios");
+  const sel = document.getElementById("servicio-acceso");
+  sel.innerHTML = (datos.roles || []).map(r => `<option value="${r}">${r}</option>`).join("");
+  const filas = (datos.servicios || []).map(s => `
+    <tr><td>${s.nombre}</td><td>${s.ip}</td><td>${s.tcp}</td><td>${s.acceso.join(", ")}</td>
+        <td><button class="secundario borrar-servicio" data-nombre="${s.nombre}">Quitar</button></td></tr>`);
+  document.getElementById("tabla-servicios").innerHTML = filas.join("") || `<tr><td colspan="5" class="muted">Sin servicios propios</td></tr>`;
+  document.querySelectorAll(".borrar-servicio").forEach(b => b.onclick = async () => {
+    await api(`/panel/servicios/${encodeURIComponent(b.dataset.nombre)}`, { method: "DELETE" });
+    cargarServicios();
+  });
+}
+document.getElementById("refrescar-servicios").onclick = cargarServicios;
+
+document.getElementById("servicio-guardar").onclick = async () => {
+  const nombre = document.getElementById("servicio-nombre").value.trim();
+  const ip = document.getElementById("servicio-ip").value.trim();
+  const tcp = parseInt(document.getElementById("servicio-tcp").value, 10);
+  const acceso = Array.from(document.getElementById("servicio-acceso").selectedOptions).map(o => o.value);
+  const err = document.getElementById("servicio-error");
+  err.classList.add("oculto");
+  if (!nombre) { err.textContent = "Indique el nombre"; err.classList.remove("oculto"); return; }
+  if (!ip) { err.textContent = "Indique la IP"; err.classList.remove("oculto"); return; }
+  if (!tcp) { err.textContent = "Indique el puerto"; err.classList.remove("oculto"); return; }
+  if (!acceso.length) { err.textContent = "Elija al menos un rol con acceso"; err.classList.remove("oculto"); return; }
+  try {
+    await api(`/panel/servicios/${encodeURIComponent(nombre)}`, { method: "POST", body: JSON.stringify({ ip, tcp, acceso }) });
+    document.getElementById("servicio-nombre").value = "";
+    document.getElementById("servicio-ip").value = "";
+    document.getElementById("servicio-tcp").value = "";
+    cargarServicios();
   } catch (e) { err.textContent = e.message; err.classList.remove("oculto"); }
 };
 
