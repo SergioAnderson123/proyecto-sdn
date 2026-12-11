@@ -171,6 +171,7 @@ cd deploy/vnrt && ./lanzar.sh
 | [`tabla-ip-puertos.pdf`](tabla-ip-puertos.pdf) | Matriz completa 14 VMs (IP, MAC, puerto SSH, interfaz) |
 | [`topologia.drawio`](topologia.drawio) / [`topology.jpeg`](topology.jpeg) | Topología editable + imagen |
 | [`comandos-presentacion.md`](comandos-presentacion.md) | Comandos para demo/examen |
+| [`comandos-presentacion-final.md`](comandos-presentacion-final.md) | Guion de la presentación final (R1 y R2): interfaces, panel, portal, validaciones del mapper y sondeo de servicios |
 | [`panel-roles-permisos.md`](panel-roles-permisos.md) | Especificación roles (docente/alumno/soporte/invitado/superadmin) |
 | [`consideraciones-vm-vnrt.pptx`](consideraciones-vm-vnrt.pptx) | Recursos VM, límites VNRT |
 
