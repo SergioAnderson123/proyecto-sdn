@@ -179,6 +179,7 @@ cd deploy/vnrt && ./lanzar.sh
 |---------|-----------|
 | [`avance-01-roles.md`](../05-entregables/avance-01-roles.md) | Roles del equipo (Avance 1) |
 | [`entrega-1/`](../05-entregables/entrega-1/) | Enunciado + presentación parcial 1 |
+| [`entrega-2/Escalabilidad_R2_calculo_reglas.docx`](../05-entregables/entrega-2/Escalabilidad_R2_calculo_reglas.docx) | Escalabilidad de R2: cálculo de reglas por nodos, recursos críticos, sesiones activas y nuevas (análisis teórico, tope 8000 por switch) |
 | [`prompt-copilot-repos-ataques.md`](../05-entregables/prompt-copilot-repos-ataques.md) | Prompt generación ataques R5 |
 
 ---
