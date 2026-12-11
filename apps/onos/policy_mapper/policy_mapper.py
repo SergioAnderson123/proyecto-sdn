@@ -672,6 +672,13 @@ VENTANA_ALERTA_CLON_S = 600
 _alertas_clon: dict = {}   # (usuario, dpid, puerto, mac) -> cuándo se avisó por última vez
 
 
+def _negociando_ahora(candidato: dict) -> bool:
+    """True si la entrada de AAA está a medio negociar (PENDING_STATE / STARTED_STATE): es la que está llamando al webhook.
+    AUTHORIZED_STATE, UNAUTHORIZED_STATE o IDLE_STATE son restos de una negociación anterior."""
+    estado = str(candidato.get("state", "")).upper()
+    return "PENDING" in estado or "START" in estado
+
+
 def _alerta_clon_pendiente(usuario: str, ubicacion: dict) -> bool:
     """True (y lo anota) si de esa ubicación no se avisó dentro de la ventana: evita repetir el evento en cada reautenticación."""
     clave = (usuario.lower(), ubicacion["dpid"], ubicacion["port"], ubicacion["mac_onos"])
@@ -893,7 +900,22 @@ async def auth_webhook(
             )
 
         datos_onos = candidatos[0]
-        if len(candidatos) > 1:
+        activos = [c for c in candidatos if _negociando_ahora(c)]
+        if len(candidatos) > 1 and len(activos) == 1:
+            # ONOS AAA no borra las entradas AUTHORIZED de negociaciones anteriores (la del dueño, o la de una copia ya rechazada),
+            # así que en la tabla aparecen varias ubicaciones aunque solo UNA esté negociando ahora. Visto en vivo (11-dic): con h2
+            # desconectada, un clon por otro puerto hacía que la ubicación fija de LDAP (la de h2) "ganara" y se admitiera una
+            # sesión fantasma en un puerto donde nadie estaba, bloqueando además al que sí negociaba. Si solo una está en
+            # PENDING/START, esa es la que llama: se evalúa como cualquier negociación (MAC, ubicación, sesión) y las demás se
+            # tratan como restos de AAA, sin bloquearlas ni darles sesión.
+            datos_onos = activos[0]
+            for resto in candidatos:
+                if resto is activos[0] or not _alerta_clon_pendiente(identidad_ldap, resto):
+                    continue
+                eventos.registrar("conflicto", identidad_ldap, resto["mac_onos"], resto["dpid"], resto["port"],
+                                  f"Entrada anterior de AAA en {resto['dpid']}:{resto['port']}; se evalúa solo la negociación en curso "
+                                  f"({datos_onos['dpid']}:{datos_onos['port']}); sin bloqueo", x_rol_ldap)
+        elif len(candidatos) > 1:
             # La misma identidad negocia por más de un puerto a la vez: con MAC clonada no hay forma de saber,
             # solo por el paquete, cuál de las dos llamadas es la física legítima. Se usa la ubicación fija de
             # LDAP como referencia (no depende de qué llamada se está procesando) para decidir cuál ganar y

@@ -222,3 +222,41 @@ def test_certificado_usado_en_otro_puerto_con_sesion_activa_se_registra_sin_bloq
     assert len(conflictos) == 1 and conflictos[0]["mac"] == otra_mac and conflictos[0]["port"] == "2"
     assert bloqueados == []
     assert session_store.get_by_mac(MAC).port == "1" and session_store.get_by_mac(otra_mac) is None
+
+
+# ---------- restos de AAA: solo la negociación en curso (PENDING/START) cuenta; las AUTHORIZED viejas no ----------
+
+def test_un_clon_negociando_con_el_resto_del_dueno_en_aaa_no_crea_una_sesion_fantasma(monkeypatch, cliente):
+    """Visto en vivo (11-dic): h2 (dueño) desconectada pero con su entrada AUTHORIZED en AAA; h1 clona su MAC y negocia por otro
+    puerto. Antes la ubicación de LDAP (la del dueño) "ganaba": se admitía una sesión en un puerto vacío y se bloqueaba al que
+    sí negociaba. Ahora se evalúa a quien negocia (PENDING) y, estando fuera de su ubicación, se rechaza sin dar sesión a nadie."""
+    cli, bloqueados = cliente
+    _onos_con([_entrada(f"{DPID}/1", estado="AUTHORIZED_STATE"),            # resto del dueño
+               _entrada(f"{DPID}/2", estado="PENDING_STATE")], monkeypatch)  # el clon, negociando ahora (misma MAC)
+    r = cli.post("/webhook", json=_cuerpo(), headers=HEADERS)
+    assert r.status_code == 403
+    assert session_store.get_by_mac(MAC) is None            # ninguna sesión, tampoco en el puerto del dueño
+    assert bloqueados == []                                  # CASO B (ubicación) no bloquea; y el resto del dueño no se toca
+    rechazo = next(e for e in eventos.listar(10) if e["tipo"] == "rechazado")
+    assert rechazo["port"] == "2" and "Ubicación no autorizada" in rechazo["detalle"]
+
+
+def test_el_dueno_negociando_con_el_resto_de_una_copia_en_aaa_es_admitido_sin_bloquear(monkeypatch, cliente):
+    cli, bloqueados = cliente
+    _onos_con([_entrada(f"{DPID}/1", estado="STARTED_STATE"),               # el dueño, negociando ahora
+               _entrada(f"{DPID}/2", estado="AUTHORIZED_STATE")], monkeypatch)   # resto de la copia
+    r = cli.post("/webhook", json=_cuerpo(), headers=HEADERS)
+    assert r.status_code == 200 and r.json()["Tunnel-Private-Group-Id"] == "10"
+    assert session_store.get_by_mac(MAC).port == "1"
+    assert bloqueados == []                                  # el resto de AAA no es una negociación: no se bloquea de nuevo
+    conflicto = next(e for e in eventos.listar(10) if e["tipo"] == "conflicto")
+    assert conflicto["port"] == "2" and "Entrada anterior de AAA" in conflicto["detalle"]
+
+
+def test_dos_negociaciones_a_la_vez_siguen_resolviendose_por_la_ubicacion_de_ldap(monkeypatch, cliente):
+    cli, bloqueados = cliente
+    _onos_con([_entrada(f"{DPID}/1", estado="PENDING_STATE"),
+               _entrada(f"{DPID}/2", estado="PENDING_STATE")], monkeypatch)
+    r = cli.post("/webhook", json=_cuerpo(), headers=HEADERS)
+    assert r.status_code == 200 and session_store.get_by_mac(MAC).port == "1"
+    assert bloqueados == [(DPID, "2", MAC, 600)]
