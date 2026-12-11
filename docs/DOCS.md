@@ -4,7 +4,9 @@
 
 ---
 
-## 1. La topología física: 14 VMs en VNRT
+## 1. La topología física: 14 VMs en VNRT ([topologia.drawio](./04-referencia/topologia.drawio))
+
+![topo](./04-referencia/topology.jpeg)
 
 La red vive en dos planos que **no se tocan**: gestión (rojo, `192.168.201.0/24`) y datos (enlaces OVS entre switches, `10.0.0.0/16`). El gateway de gestión es `sw-edge` (`.254`); el acceso externo entra por `10.20.11.14` con DNAT a puertos SSH distintos por VM.
 
