@@ -48,7 +48,7 @@ alert http any any -> $HOME_NET any (msg:"LOCAL HTTP Reconnaissance (ruta de esc
 alert http any any -> $HOME_NET any (msg:"LOCAL HTTP Reconnaissance (User-Agent de escaner)"; http.user_agent; pcre:"/nikto|gobuster|dirbuster|nmap/i"; classtype:attempted-recon; sid:9000062; rev:1; priority:2;)
 
 # Directory Traversal: "../" en la URI (tambien cubre "....//" y variantes simples; no cubre el URL-encoding doble).
-alert http any any -> $HOME_NET any (msg:"LOCAL Directory Traversal"; http.uri; content:"../"; classtype:web-application-attack; sid:9000063; rev:1; priority:1;)
+alert http any any -> $HOME_NET any (msg:"LOCAL Directory Traversal"; http.uri.raw; content:"../"; classtype:web-application-attack; sid:9000063; rev:2; priority:1;)
 
 # HTTP Exploit Attempts: patrones genericos de SQLi y XSS en la URI o en el cuerpo del request (ademas del UA de sqlmap, 9000010).
 alert http any any -> $HOME_NET any (msg:"LOCAL HTTP Exploit Attempts (SQLi generico)"; http.uri; pcre:"/(union(\s|%20)+select|or(\s|%20)+1(\s|%20)*=(\s|%20)*1|'(\s|%20)*or(\s|%20)*')/i"; classtype:web-application-attack; sid:9000064; rev:1; priority:1;)
