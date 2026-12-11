@@ -4,16 +4,7 @@ Guion de comandos para la demostración en vivo de R5. Los nombres de la topolog
 
 > Las claves no van en el repositorio. `R5_PASS` (clave del usuario `ubuntu`) y `ONOS_PASS` (clave del usuario `onos` de ONOS) se escriben en la terminal, nunca en un archivo.
 
-## 1. Túneles (desde la PC)
-
-| Qué | Comando | Dirección |
-|---|---|---|
-| War Room | `ssh -L 8800:127.0.0.1:8800 ubuntu@10.20.11.14` | http://localhost:8800 |
-| Panel del Policy Mapper | `ssh -L 5000:192.168.201.2:5000 ubuntu@10.20.11.14` | http://localhost:5000/panel/ui/ |
-
-Se abre cada túnel en una terminal aparte y se deja abierta. En el navegador, zoom del 120 al 130 %.
-
-## 2. Arrancar el War Room (en `switch-borde`)
+## 1. Arrancar el War Room (en `switch-borde`)
 
 Un comando por vez:
 
@@ -25,9 +16,28 @@ cd ~/proyecto-sdn-redesign
 read -rsp 'Clave ubuntu: ' R5_PASS && export R5_PASS ONOS_PASS=<clave_ONOS>
 ```
 
+Aquí `<clave_ONOS>` es un marcador: se escribe la clave real de ONOS **sin los signos `<` y `>`** (bash los lee como redirección y da `syntax error near unexpected token newline`). El comando pide la clave de `ubuntu` sin mostrarla al teclear.
+
 ```bash
 python3 apps/warroom/server.py
 ```
+
+Debe imprimir `War Room de R5 · modo REAL` y `Abre http://localhost:8800/`. Esa terminal queda ocupada mientras el War Room corre (`Ctrl+C` lo apaga).
+
+## 2. Abrir el túnel (en la PC, en otra terminal)
+
+El War Room solo escucha en el `localhost:8800` de `switch-borde`. **Después de arrancarlo**, el túnel se abre desde la PC, en una terminal aparte (no en `switch-borde`), y se deja abierta:
+
+| Qué | Comando (PowerShell de la PC) | Dirección |
+|---|---|---|
+| War Room | `ssh -L 8800:127.0.0.1:8800 ubuntu@10.20.11.14` | http://localhost:8800 |
+| Panel del Policy Mapper (roles) | `ssh -L 5000:192.168.201.2:5000 ubuntu@10.20.11.14` | http://localhost:5000/panel/ui/ |
+
+- Cada túnel pide la clave de `ubuntu` y luego no hay que escribir nada: si se cierra esa terminal, la página deja de verse.
+- Si el túnel estaba abierto de antes y la página no carga, cerrarlo y abrirlo otra vez.
+- Si dice que el puerto 8800 ya está en uso, hay un túnel viejo activo: cerrarlo, o usar otro puerto local (`ssh -L 8801:127.0.0.1:8800 ...` y entrar por http://localhost:8801).
+
+En el navegador, zoom del 120 al 130 %.
 
 ## 3. Comprobación previa (en `switch-borde`)
 

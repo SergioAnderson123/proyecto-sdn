@@ -6,7 +6,7 @@ Guion de comandos para la demostración en vivo de R4. Nombres de la topología 
 
 ## 1. Túneles y War Room
 
-Los mismos que en [comandos-R5.md](comandos-R5.md), secciones 1 y 2: túnel al puerto 8800 y arranque de `apps/warroom/server.py` en `switch-borde`. La demostración de R4 se lanza desde la pestaña **Pruebas R4**.
+Los mismos que en [comandos-R5.md](comandos-R5.md), secciones 1 y 2: primero el arranque de `apps/warroom/server.py` en `switch-borde` y después el túnel al puerto 8800 desde la PC, en otra terminal. La demostración de R4 se lanza desde la pestaña **Pruebas R4**.
 
 ## 2. Preparación: dejar a host-alice sana
 
