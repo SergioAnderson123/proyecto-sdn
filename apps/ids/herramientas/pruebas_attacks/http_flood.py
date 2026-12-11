@@ -35,7 +35,8 @@ def main():
         return
 
     metodo = "GET" if a.modo == "get" else "POST"
-    cuerpo = b"x=1" if metodo == "POST" else None
+    # mas de 40 bytes: con un cuerpo minimo cada POST cuenta como fragmento de Slowloris (sid 9000066, dsize 1-40)
+    cuerpo = b"x=" + b"a" * 64 if metodo == "POST" else None
     enviados = 0
     for _ in range(a.count):
         try:

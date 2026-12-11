@@ -223,3 +223,43 @@ button:active { transform: translateY(1px); }
 @keyframes fluir { to { stroke-dashoffset: -20; } }
 .drop-badge text { fill: #fff; font-family: var(--ui); font-size: 10px; font-weight: 800; letter-spacing: .5px; }
 .drop-badge rect { fill: var(--drop); rx: 4; } .drop-badge { animation: parpadeo 1s infinite; }
+
+/* ===================== PRUEBAS DEL PLAN Y VISTAS ===================== */
+.lanzador #zona-pruebas, .lanzador #zona-libre { display: flex; flex-direction: column; gap: 8px; }
+.lanzador #zona-pruebas.oculto, .lanzador #zona-libre.oculto { display: none; }
+#lanzador-tabs button { flex: 1; }
+#lista-pruebas { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px; }
+.item-prueba { display: flex; align-items: center; gap: 8px; padding: 5px 9px; border: 1px solid var(--borde); border-radius: 8px;
+  cursor: pointer; font-size: 12px; font-weight: 600; flex: none; }
+.item-prueba:hover { border-color: var(--acento2); }
+.item-prueba.sel { border-color: var(--acento); background: rgba(55,224,197,.1); box-shadow: 0 0 0 1px var(--acento) inset; }
+.item-prueba .nom { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.num-prueba { min-width: 20px; text-align: right; color: var(--debil); font-family: var(--mono); font-size: 11px; }
+.res.ok { color: var(--up); } .res.mal { color: var(--down); }
+#detalle-prueba { font-size: 12px; display: flex; flex-direction: column; gap: 5px; }
+#detalle-prueba .meta { color: var(--debil); font-size: 11px; }
+#detalle-prueba code { display: block; font-family: var(--mono); font-size: 10.5px; background: var(--vidrio); border: 1px solid var(--borde2);
+  border-radius: 6px; padding: 5px 7px; margin-top: 4px; word-break: break-all; max-height: 90px; overflow: auto; }
+#detalle-prueba summary { cursor: pointer; color: var(--acento2); font-size: 11px; }
+.aviso-prueba { color: var(--alerta); background: rgba(255,176,32,.1); border-radius: 6px; padding: 5px 8px; font-size: 11px; }
+.veredicto { border-radius: 7px; padding: 6px 8px; font-weight: 600; font-size: 11.5px; }
+.veredicto.ok { background: rgba(43,212,106,.14); color: var(--up); } .veredicto.mal { background: rgba(255,77,94,.12); color: var(--down); }
+.btn-recuperar { background: #ffffff; color: var(--acento); border: 1px solid var(--acento); padding: 8px; }
+.btn-recuperar:disabled { opacity: .4; cursor: not-allowed; }
+.vistas { position: absolute; top: 10px; left: 10px; z-index: 4; }
+.vista { position: absolute; inset: 0; background: #ffffff; z-index: 3; padding: 48px 14px 14px; overflow: auto; }
+.vista.oculto { display: none; }
+.barra-vista { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.barra-vista button { padding: 5px 11px; font-size: 11.5px; font-weight: 600; background: #ffffff; color: var(--tenue); border: 1px solid var(--borde); border-radius: 7px; }
+.barra-vista button.sel { background: var(--acento2); border-color: var(--acento2); color: #ffffff; }
+.tabla-vista { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tabla-vista th { text-align: left; color: var(--debil); font-size: 10px; text-transform: uppercase; letter-spacing: .5px; padding: 5px 7px; border-bottom: 1px solid var(--borde); }
+.tabla-vista td { padding: 4px 7px; border-bottom: 1px solid var(--borde2); vertical-align: top; }
+.tabla-vista td.app { color: var(--debil); font-size: 11px; }
+.tabla-vista tr.t-bloqueo { background: rgba(255,77,94,.09); } .tabla-vista tr.t-bloqueo td:nth-child(4) { color: var(--down); font-weight: 700; }
+.tabla-vista tr.t-espejo { background: rgba(29,78,216,.06); }
+.tabla-vista td.sube { color: var(--drop); font-weight: 700; }
+.dos-logs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; height: 100%; }
+.log { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--borde); border-radius: 10px; padding: 8px; }
+.log-cuerpo { flex: 1; overflow: auto; font-size: 11px; line-height: 1.5; word-break: break-word; }
+.log-cuerpo .b { color: var(--down); font-weight: 600; } .log-cuerpo .r { color: var(--acento2); } .log-cuerpo .w { color: var(--alerta); }

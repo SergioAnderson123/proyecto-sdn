@@ -42,7 +42,7 @@ def test_grafo_no_tiene_enlaces_a_nodos_inexistentes():
 def test_catalogo_lista_los_perfiles_sin_las_funciones():
     cat = attacks.catalogo()
     claves = {c["clave"] for c in cat}
-    assert claves == {"nmap", "syn", "sqlmap", "icmp"}
+    assert claves == {"nmap", "syn", "syn_interno", "sqlmap", "icmp"}
     assert all("construir" not in c for c in cat)      # no se serializan funciones al navegador
 
 
@@ -101,3 +101,41 @@ def test_lanzar_y_detener_un_ataque_mock():
     assert ok and "h1-profesor" in server._ataques
     ok2, _ = server.detener_ataque("h1-profesor")
     assert ok2
+
+
+# ---------- pruebas del plan (R4/R5), veredicto y vistas ----------
+def test_catalogo_del_plan_tiene_15_de_r5_y_7_de_r4_y_destinos_del_laboratorio():
+    import pruebas
+    cat = pruebas.catalogo()
+    assert [p["n"] for p in cat if p["req"] == "R5"] == list(range(1, 16))
+    assert [p["n"] for p in cat if p["req"] == "R4"] == list(range(1, 8))
+    inv = inventory.cargar_inventario(inventory.SLICE14)
+    import re
+    for p in pruebas.PRUEBAS.values():
+        for paso in p["pasos"]:
+            assert paso["vm"] in inv["vms"]
+            assert "--flood" not in paso["cmd"]                      # nada sin limite
+            for ip in re.findall(r"(?:\d{1,3}\.){3}\d{1,3}", paso["cmd"]):
+                assert ip == "0.0.0.0" or inventory.destino_permitido(inv, ip), ip
+
+
+def test_veredicto_distingue_firma_esperada_otra_firma_y_sin_bloqueo():
+    import pruebas
+    import runner
+    p = pruebas.PRUEBAS["r4-03"]
+    linea = ("2026-12-11 07:19:06,119 INFO BLOQUEO 10.0.2.100 en of:0000766a0c84c741 "
+             "(LOCAL DDoS SYN distribuido (por destino)) flow=5207 lectura->201=35.1 ms")
+    b = runner.bloqueos_en([linea])
+    assert b == [{"ip": "10.0.2.100", "firma": "LOCAL DDoS SYN distribuido (por destino)", "ms": "35.1"}]
+    assert runner.veredicto(p, b)[0] is False and "OTRA FIRMA" in runner.veredicto(p, b)[1]
+    assert runner.veredicto(pruebas.PRUEBAS["r4-05"], b)[0] is True
+    assert runner.veredicto(p, [])[0] is False
+    assert runner.veredicto(pruebas.PRUEBAS["r4-07"], [])[0] is True
+
+
+def test_clasificar_regla():
+    import telemetry
+    assert telemetry.clasificar_regla(42000, "DROP", "org.campus.r5") == "bloqueo"
+    assert telemetry.clasificar_regla(45000, "DROP", "org.campus.policy") == "bloqueo"
+    assert telemetry.clasificar_regla(41000, "OUTPUT 4", "org.campus.r5") == "espejo"
+    assert telemetry.clasificar_regla(100, "OUTPUT 1", "org.onosproject.fwd") == "red"

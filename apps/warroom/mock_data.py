@@ -21,6 +21,7 @@ _DEVICE = {"switch-borde": "of:000052ca28945241", "sw-core-1": "of:00007e3401ecd
 # perfil de ataque -> (firma de Suricata, sid, severidad): el "que ataque causo" cada bloqueo.
 _FIRMAS = {"nmap": ("LOCAL Port scan SYN", 9000002, 2),
            "syn": ("LOCAL SYN flood", 9000003, 1),
+           "syn_interno": ("LOCAL SYN flood", 9000003, 1),
            "sqlmap": ("LOCAL Herramienta de escaneo web (User-Agent)", 9000010, 1),
            "icmp": ("LOCAL ICMP Flood (perimetral)", 9000004, 1)}
 
@@ -43,6 +44,8 @@ class EstadoMock:
         self.ataque = None            # {"origen":..., "perfil":..., "destino":..., "ip_origen":...} o None
         self.drops = {}               # ip -> {"switch","ip","prioridad","paquetes","ms","desde"}
         self._nodos_caidos = set()
+        self.log_integrador = []      # lineas simuladas del integrador
+        self.sesiones_revocadas = set()
 
     # ---- lo que server.py llama ----
     def tick(self):
@@ -87,6 +90,52 @@ class EstadoMock:
 
     def tabla_drops(self):
         return sorted(self.drops.values(), key=lambda d: (d["ip"], d["switch"]))
+
+    def bloqueos_de_prueba(self, prueba, origenes):
+        """Simula lo que haria el integrador al correr una prueba del catalogo: DROP, log y sesion revocada."""
+        if prueba["esperado"] != "bloqueo":
+            return []
+        datos = {"h1-profesor": ("10.0.1.100", "sw-acc-1"), "h2-alumno": ("10.0.2.100", "sw-acc-2")}
+        salientes = {"server": "203.0.113.103", "vm-atacante": "203.0.113.103"}
+        bloqueos = []
+        for vm in origenes:
+            ip, sw = datos.get(vm, (salientes.get(vm, "203.0.113.103"), "switch-borde"))
+            ms = round(random.uniform(10, 40), 1)
+            firma = f"LOCAL {prueba['firma']}"
+            switches = [sw] if vm in datos else ["switch-borde", "sw-core-1", "sw-core-2"]
+            for s in switches:
+                self.drops[f"{ip}@{s}"] = _regla_mock(ip, s, random.randint(2, 40), time.time() + 100, ms,
+                                                       {"firma": firma, "sid": prueba["sid"], "mitigacion_ms": ms})
+            self.log_integrador.append(f"{time.strftime('%H:%M:%S')} INFO BLOQUEO {ip} en {_DEVICE[switches[0]]} "
+                                       f"({firma}) flow=1 lectura->201={ms} ms")
+            if vm in datos:
+                self.sesiones_revocadas.add(vm)
+                self.log_integrador.append(f"{time.strftime('%H:%M:%S')} INFO I11: sesion de {ip} -> revocada")
+            bloqueos.append({"ip": ip, "firma": firma, "ms": str(ms)})
+        return bloqueos
+
+    def reglas_switches(self):
+        salida = {}
+        for sw in _DEVICE:
+            filas = [{"tabla": 0, "prioridad": 40000, "accion": "OUTPUT CONTROLLER", "app": "org.onosproject.core",
+                      "paquetes": 120, "bytes": 7200, "estado": "ADDED", "match": ["ETH_TYPE arp"], "tipo": "red"}]
+            if sw.startswith(("sw-core", "switch")):
+                filas.append({"tabla": 0, "prioridad": 41000, "accion": "OUTPUT NORMAL, ETH DST, OUTPUT 4",
+                              "app": "org.campus.r5", "paquetes": 5400, "bytes": 324000, "estado": "ADDED",
+                              "match": ["IN_PORT 1", "ETH_TYPE ipv4"], "tipo": "espejo"})
+            for d in self.drops.values():
+                if d["switch"] == sw:
+                    filas.append({"tabla": 0, "prioridad": 42000, "accion": "DROP", "app": "org.campus.r5",
+                                  "paquetes": d["paquetes"], "bytes": d["bytes"], "estado": "ADDED",
+                                  "match": d["match"], "tipo": "bloqueo"})
+            salida[sw] = sorted(filas, key=lambda r: (r["tabla"], -r["prioridad"]))
+        return salida
+
+    def sesiones(self):
+        base = {"h1-profesor": ("fa:16:3e:b6:96:08", "alumno01@example.org", "of:0000e6925d87354b"),
+                "h2-alumno": ("fa:16:3e:71:08:66", "alumno02@example.org", "of:0000766a0c84c741")}
+        return {mac: {"username": u, "rol": "Alumno", "vlan": 20, "dpid": d, "port": "1", "metodo": "802.1X"}
+                for vm, (mac, u, d) in base.items() if vm not in self.sesiones_revocadas}
 
     def desbloquear(self, ip):
         """Retira todos los DROPs de una IP (simula r5ctl desbloquear)."""
@@ -168,11 +217,11 @@ def salida_de_ataque(perfil, destino, ip_origen):
             yield f"Discovered port {p}/tcp {s} on {destino}"
         time.sleep(0.3)
         yield "Nmap done: 1 IP address (1 host up) scanned in 2.6 seconds"
-    elif perfil == "syn":
+    elif perfil in ("syn", "syn_interno"):
         yield f"HPING {destino} (eth0 {destino}): S set, 40 headers + 0 data bytes"
         for i in range(0, 2000, 250):
             time.sleep(0.3)
-            yield f"  ... {i+250} paquetes SYN enviados a {destino}:8101"
+            yield f"  ... {i+250} paquetes SYN enviados a {destino}:{8001 if perfil == 'syn_interno' else 8101}"
         time.sleep(0.3)
         yield "--- estadisticas hping ---"
         yield "2000 paquetes transmitidos, 0 respuestas (100% filtrados -> el DROP esta activo)"
