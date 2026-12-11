@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Verificación de R5 en la topología de 14 VM (VNRT). Solo lectura salvo con --activo.
 
-Se ejecuta desde switch-borde (el nodo de control, 192.168.201.254), igual que lanzar.sh:
+Se ejecuta desde switch-borde (el nodo de control, 192.168.201.254), igual que lanzar.sh. El checkout en switch-borde
+y en los sensores no siempre se llama igual (algunas VM lo tienen como ~/proyecto-sdn-redesign, otras como
+~/proyecto-sdn): el script prueba ambos nombres solo, nunca hace falta editar nada.
 
-    cd ~/proyecto-sdn && git pull
+    cd ~/proyecto-sdn-redesign && git pull   # o ~/proyecto-sdn, segun como se llame en esa VM
     python3 apps/ids/herramientas/verificar_r5.py                 # pide la contraseña de ubuntu una vez (no se guarda)
     python3 apps/ids/herramientas/verificar_r5.py --sin-ssh       # solo lo que se ve por REST de ONOS y por OVS local (sin contraseña)
     python3 apps/ids/herramientas/verificar_r5.py --activo        # además: bloquea y desbloquea una IP de prueba (203.0.113.250) en ONOS
@@ -29,6 +31,7 @@ import urllib.request
 
 # ---------------------------------------------------------------- datos de la topología (los mismos de group_vars/all.yml)
 ONOS_NODOS = {"node-ctrl-2": "192.168.201.2", "node-ctrl-1": "192.168.201.1", "node-ctrl-3": "192.168.201.3"}
+NODO_ONOS_REQUERIDO = "node-ctrl-2"   # el unico que de verdad corre ONOS (sin cluster, confirmado 08/12)
 ONOS_PUERTO, ONOS_USER, ONOS_PASS = 8181, "onos", "rocks"
 MAPPER = "http://192.168.201.2:5000"
 SWITCHES = {"switch-borde": None, "sw-core-1": "192.168.201.13", "sw-core-2": "192.168.201.14",
@@ -40,7 +43,8 @@ ENTRADAS_BORDE = ["ens4", "ens6", "ens7"]
 PREFIJOS_ESPEJO = 2                      # redes.home + redes.externa
 APP_R5, APP_ESPEJO, PRIO_ESPEJO, PRIO_DROP = "org.campus.r5", ("org.campus.espejo", "org.onosproject.rest"), 41000, 42000
 IP_PRUEBA = "203.0.113.250"
-REPO = "~/proyecto-sdn"
+REPOS_CANDIDATOS = ("~/proyecto-sdn-redesign", "~/proyecto-sdn")   # el nombre de la carpeta no es el mismo en toda VM
+CD_REPO = (" || ".join(f"cd {r} 2>/dev/null" for r in REPOS_CANDIDATOS)) + ";"   # sin parentesis: el cd debe seguir valiendo despues
 USUARIO = "ubuntu"
 
 # ---------------------------------------------------------------- salida
@@ -169,15 +173,22 @@ def revisar_onos(rem, nombres):
         if c == 200:
             ok(f"{nombre} ({ip}) responde por REST")
             vivo = vivo or ip
-        else:
+        elif nombre == NODO_ONOS_REQUERIDO:
             falla(f"{nombre} ({ip}) no responde por REST", f"respuesta: {_}")
+        else:
+            # ya no hay cluster (confirmado 08/12): node-ctrl-1/3 siguen existiendo como VM pero no
+            # forman parte del sistema. Que no respondan aqui es normal, no una falla de R5.
+            aviso(f"{nombre} ({ip}) no responde por REST (esperado: no corre ONOS, ya no hay cluster)", f"respuesta: {_}")
     if not vivo:
         falla("ningún nodo ONOS responde: no se puede seguir con las demás comprobaciones de ONOS")
         return None, {}
     c, cl = rest(vivo, "/cluster")
     nodos = cl.get("nodes", []) if isinstance(cl, dict) else []
     listos = [n for n in nodos if n.get("status") == "READY"]
-    cond(len(nodos) == 3 and len(listos) == 3, f"clúster ONOS: {len(listos)}/3 nodos READY",
+    # ONOS unico (sin cluster, confirmado 08/12): este nodo solo se ve a si mismo en /cluster, y eso es lo sano.
+    # No asumir 3 nodos: lo que importa es que TODOS los que ve esten READY.
+    cond(len(nodos) >= 1 and len(listos) == len(nodos),
+         f"clúster ONOS: {len(listos)}/{len(nodos)} nodos READY" + (" (ONOS unico, sin cluster)" if len(nodos) == 1 else ""),
          f"clúster ONOS: {len(listos)} READY de {len(nodos)} vistos",
          "\n".join(f"{n.get('id')}  {n.get('status')}" for n in nodos))
     c, d = rest(vivo, "/devices")
@@ -318,6 +329,19 @@ def revisar_plano_borde(rem):
 
 
 # ================================================================ 4. sensores
+def _reglas_esperadas():
+    """Cuenta las reglas 'alert' en overlays/r5-ids/local.rules del propio repo, para no depender de un
+    numero fijo que queda viejo cada vez que se agrega una regla (paso de 6 a 15 en la Fase A y nadie
+    actualizo este chequeo)."""
+    try:
+        raiz = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        ruta = os.path.join(raiz, "overlays", "r5-ids", "local.rules")
+        with open(ruta, encoding="utf-8") as f:
+            return sum(1 for l in f if l.lstrip().startswith("alert"))
+    except OSError:
+        return None
+
+
 def revisar_sensor(rem, s, vivo, dpid_borde):
     seccion(f"4. Sensor {s}: Suricata, integrador, NIC de espejo")
     rc, out = rem.correr(s, "echo ok", sudo=False)
@@ -339,27 +363,33 @@ def revisar_sensor(rem, s, vivo, dpid_borde):
     else:
         falla(f"no se pudo leer {NIC_ESPEJO}", out)
     rc, out = rem.correr(s, "docker ps -a --format '{{.Names}}|{{.Status}}|{{.Image}}'; echo ---; "
-                            "for c in r5-suricata r5-integrador; do echo $c $(docker inspect -f '{{.RestartCount}}' $c 2>/dev/null); done")
+                            "for c in r5-suricata r5-integrador r5-exporter; do echo $c $(docker inspect -f '{{.RestartCount}}' $c 2>/dev/null); done")
     if rc == 0:
         contenedores = {l.split("|")[0]: l.split("|")[1] for l in out.split("---")[0].splitlines() if "|" in l}
-        for c in ("r5-suricata", "r5-integrador"):
+        for c in ("r5-suricata", "r5-integrador", "r5-exporter"):
             cond(contenedores.get(c, "").startswith("Up"), f"contenedor {c}: {contenedores.get(c)}",
-                 f"contenedor {c}: {contenedores.get(c, 'NO EXISTE')}")
+                 f"contenedor {c}: {contenedores.get(c, 'NO EXISTE')}",
+                 mal="AVISO" if c == "r5-exporter" else "FALLA")
         reinicios = dict(l.split() for l in out.split("---")[1].splitlines() if len(l.split()) == 2)
         for c, n in reinicios.items():
             if n.isdigit() and int(n) > 0:
                 aviso(f"{c} se reinició {n} veces", f"docker logs --tail 40 {c}")
     else:
         falla("no se pudo consultar Docker", out)
-    rc, out = rem.correr(s, f"cd {REPO} && git rev-parse --abbrev-ref HEAD && git log -1 --format='%h %ad %s' --date=short | cut -c1-90; "
+    rc, out = rem.correr(s, f"{CD_REPO} git rev-parse --abbrev-ref HEAD && git log -1 --format='%h %ad %s' --date=short | cut -c1-90; "
                             f"echo ---; python3 apps/ids/integrador/topologia.py infra/ids/topologia.yaml 2>&1 | tail -3; echo ---; "
                             f"grep -E '^(SENSOR|IDS_IFACES|P_R5|P_ESPEJO|MAX_SEVERITY|BLOCK_SEC|SURICATA_ET)=' infra/ids/.env 2>&1", sudo=False)
     if rc == 0:
         p = out.split("---")
         info("repo del sensor (rama / último commit)", p[0])
         cond(p[1].strip().startswith("OK"), f"topologia.yaml válida: {p[1].strip()[:110]}", "topologia.yaml inválida o ausente", p[1])
-        env = dict(l.split("=", 1) for l in p[2].strip().splitlines() if "=" in l)
-        cond(env.get("SENSOR") == s and NIC_ESPEJO in env.get("IDS_IFACES", "").split(","), f".env: SENSOR={env.get('SENSOR')} IDS_IFACES={env.get('IDS_IFACES')}",
+        # cada linea del .env puede traer un comentario "# ..." pegado al valor: se recorta antes de parsear,
+        # si no, un valor correcto como "ens4,ens5" nunca calza contra "ens4,ens5              # ens4 <- sw-core-1..."
+        def _sin_comentario(linea):
+            return linea.split("#", 1)[0].rstrip()
+        env = dict(_sin_comentario(l).split("=", 1) for l in p[2].strip().splitlines() if "=" in _sin_comentario(l))
+        ifaces = [x.strip() for x in env.get("IDS_IFACES", "").split(",")]
+        cond(env.get("SENSOR") == s and NIC_ESPEJO in ifaces, f".env: SENSOR={env.get('SENSOR')} IDS_IFACES={env.get('IDS_IFACES')}",
              f".env no coincide con este sensor (SENSOR={env.get('SENSOR')}, IDS_IFACES={env.get('IDS_IFACES')})")
     else:
         falla("no se pudo leer repo/topologia.yaml/.env del sensor", out)
@@ -370,15 +400,22 @@ def revisar_sensor(rem, s, vivo, dpid_borde):
     if rc == 0:
         l = out.splitlines()
         info("Suricata HOME_NET / reglas locales / archivo de alertas", "\n".join(l[:3]))
-        cond(len(l) > 1 and l[1].strip() == "6", "6 reglas locales cargadas (escaneo SYN, flood, sqlmap, C2, UDP, ICMP)",
-             f"reglas locales cargadas: {l[1] if len(l) > 1 else '?'} (se esperan 6)", mal="AVISO")
+        esperadas = _reglas_esperadas()
+        if esperadas:
+            cond(len(l) > 1 and l[1].strip() == str(esperadas),
+                 f"{esperadas} reglas locales cargadas (coincide con overlays/r5-ids/local.rules del repo)",
+                 f"reglas locales cargadas: {l[1] if len(l) > 1 else '?'} (se esperan {esperadas}, segun overlays/r5-ids/local.rules)", mal="AVISO")
+        else:
+            info("reglas locales cargadas", l[1] if len(l) > 1 else "?")
         stats = [x for x in l[3:] if "capture.kernel" in x]
         info("estadísticas de captura de Suricata (acumuladas)", "\n".join(stats) or "(aún sin estadísticas)")
     rc, out = rem.correr(s, "docker logs --tail 400 r5-suricata 2>&1 | grep -iE 'engine started|rules successfully loaded|failed|error|cannot' | tail -6")
     if rc == 0:
         arrancado = "ngine started" in out
         cond(arrancado, "Suricata: «Engine started» (captura en marcha)", "Suricata no muestra «Engine started» en sus últimos logs", out, mal="AVISO")
-        malos = [x for x in out.splitlines() if re.search(r"error|failed|cannot", x, re.I) and not re.search(r"0 rules failed", x)]
+        # "rules successfully loaded" es la linea de resumen de cada (re)carga: nunca es un error real;
+        # la version anterior de este filtro tenia un caracter de control invisible y nunca excluia esa linea.
+        malos = [x for x in out.splitlines() if re.search(r"error|failed|cannot", x, re.I) and "rules successfully loaded" not in x]
         cond(not malos, "Suricata sin errores en los últimos logs", "Suricata registra errores", "\n".join(malos), mal="AVISO")
     rc, out = rem.correr(s, f"curl -s -m 5 -u {ONOS_USER}:{ONOS_PASS} -o /dev/null -w '%{{http_code}}' http://{ONOS_NODOS['node-ctrl-2']}:8181/onos/v1/cluster; echo; "
                             f"docker logs --tail 300 r5-integrador 2>&1 | grep -E 'Integrador|BLOQUEO|LIBERADA|ONOS: se pasa|WARNING|ERROR' | tail -6")
