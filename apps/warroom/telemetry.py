@@ -100,13 +100,17 @@ def tabla_drops(inv, remoto):
         for f in flujos:
             crit = f.get("selector", {}).get("criteria", [])
             ip = next((c.get("ip", "").split("/")[0] for c in crit if c.get("type") == "IPV4_SRC"), None)
-            if not ip:
-                continue                          # solo los DROP por IP origen (los bloqueos de R5)
             instr = f.get("treatment", {}).get("instructions", [])
+            por = "origen"
+            if not ip and all(i.get("type") == "NOACTION" for i in instr):    # DROP por IP destino (C9); el espejo si reenvia
+                ip = next((c.get("ip", "").split("/")[0] for c in crit if c.get("type") == "IPV4_DST"), None)
+                por = "destino"
+            if not ip:
+                continue
             accion = "FORWARD" if any(i.get("type") == "OUTPUT" for i in instr) else "DROP"
             dev = f.get("deviceId", "")
             filas.append({
-                "switch": dev2nodo.get(dev, dev), "deviceId": dev, "ip": ip,
+                "switch": dev2nodo.get(dev, dev), "deviceId": dev, "ip": ip, "por": por,
                 "prioridad": f.get("priority"), "paquetes": f.get("packets", 0), "bytes": f.get("bytes", 0),
                 "vida_s": f.get("life", 0), "timeout_s": f.get("timeout", 0),
                 "permanente": bool(f.get("isPermanent")), "estado": f.get("state"),

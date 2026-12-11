@@ -294,7 +294,7 @@ function aplicar(s) {
   tb.innerHTML = filas.map(d => {
     const clave = d.ip + "@" + d.switch, prev = dropsPrevios[clave];
     const nuevo = prev === undefined, sube = prev !== undefined && d.paquetes > prev;
-    return `<tr class="${nuevo ? "nuevo" : ""}"><td class="ip">${d.ip}</td><td>${d.switch}</td><td>${d.firma || "–"}</td>` +
+    return `<tr class="${nuevo ? "nuevo" : ""}"><td class="ip">${d.ip}</td><td>${d.switch}</td><td>${d.firma || "–"}${d.por === "destino" ? " (por destino)" : ""}</td>` +
       `<td class="num">${d.prioridad}</td><td class="num"><span class="paq-badge ${sube ? "sube" : ""}">${d.paquetes}</span></td>` +
       `<td class="num">${d.mitigacion_ms != null ? d.mitigacion_ms + " ms" : "–"}</td>` +
       `<td><button class="btn-fila" data-ip="${d.ip}" title="Quita el DROP de ${d.ip} en todos los switches">Quitar</button></td></tr>`;

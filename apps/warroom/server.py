@@ -152,7 +152,8 @@ def _snapshot():
     drops = telemetry.tabla_drops(INV, REMOTO)
     extras = telemetry.extras_integrador(INV, REMOTO)
     for d in drops:                                      # enriquece cada DROP con el contexto del ataque que lo causo
-        inc = extras["incidentes"].get(d["ip"])
+        clave = ("dst:" if d.get("por") == "destino" else "") + d["ip"]    # asi los guarda el integrador en state.json
+        inc = extras["incidentes"].get(clave)
         if inc:
             d.update({k: inc[k] for k in ("firma", "sid", "destino", "mitigacion_ms", "hora", "donde") if inc.get(k) is not None})
     return {"nodos": telemetry.estado_nodos(INV, REMOTO, drops), "drops": drops,
